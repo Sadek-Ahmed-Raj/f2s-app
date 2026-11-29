@@ -15842,12 +15842,12 @@ async function loadF2SDailyAyahCard(){
   const closeOffset=Number(data.close_day_offset||0)===1?'next day':'same day';
   return `<div class="f2s-calendar-independent-stack">
   <section class="f2s-ch-card f2s-global-calendar-card">
-    <div class="f2s-global-calendar-head"><div class="f2s-global-calendar-title"><div class="f2s-ch-kicker">ALL CHALLENGES · ONE CALENDAR</div><h2>Your T5 Calendar</h2><p class="f2s-ch-note">Check in after completing your daily T5 requirements.</p><div style="display:inline-flex;align-items:center;gap:8px;margin-top:9px;padding:6px 10px;border:1px solid rgba(217,167,85,.22);border-radius:999px;background:rgba(217,167,85,.055);color:#d8c59f;font-size:11px;font-weight:750;letter-spacing:.025em"><span style="color:#c9a66b">T5 WEEK ${currentT5Week}</span><span style="width:3px;height:3px;border-radius:50%;background:#8d7957"></span><span>${currentT5Period}</span></div></div><div class="f2s-monthly-t5-progress" aria-label="Monthly T5 progress ${monthlyT5Percent} percent"><span>MONTHLY T5</span><strong>${monthlyT5Percent}%</strong><small>${monthlyT5Done} / ${daysInMonth} days</small><i><b style="width:${monthlyT5Percent}%"></b></i></div></div>
+    <div class="f2s-global-calendar-head"><div class="f2s-global-calendar-title"><div class="f2s-ch-kicker">ALL CHALLENGES · ONE CALENDAR</div><h2>Your T5 Calendar</h2><p class="f2s-ch-note">Check in after completing your daily T5 requirements.</p><div style="display:inline-flex;align-items:center;gap:8px;margin-top:9px;padding:6px 0;border:0;border-radius:0;background:none;color:#d8c59f;font-size:11px;font-weight:750;letter-spacing:.025em"><span style="color:#c9a66b">T5 WEEK ${currentT5Week}</span><span style="width:3px;height:3px;border-radius:50%;background:#8d7957"></span><span>${currentT5Period}</span></div></div><div class="f2s-monthly-t5-progress" aria-label="Monthly T5 progress ${monthlyT5Percent} percent"><span>MONTHLY T5</span><strong>${monthlyT5Percent}%</strong><small>${monthlyT5Done} / ${daysInMonth} days</small><i><b style="width:${monthlyT5Percent}%"></b></i></div></div>
     <div class="f2s-global-status-row"><span class="f2s-global-status ${data.window_open?'is-open':'is-closed'}"><i></i>${openText}</span><span>Check-in: ${esc(data.open_time||'—')} – ${esc(data.close_time||'—')} (${closeOffset})</span><span>${esc(data.timezone||'Asia/Dhaka')}</span></div>
     <div class="f2s-ch-monthbar"><button class="f2s-ch-btn" id="chPrevMonth" type="button" aria-label="Previous month">‹</button><strong>${monthName}</strong><button class="f2s-ch-btn" id="chNextMonth" type="button" aria-label="Next month" ${key(next)>now.slice(0,7)?'disabled':''}>›</button></div>
     <div class="f2s-ch-weekdays"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
     <div class="f2s-ch-calendar f2s-ch-month-calendar f2s-global-calendar-grid">${dayCells}</div>
-    <div class="f2s-ch-calendar-legend f2s-global-legend"><span><i class="f2s-ch-dot" style="background:#e05b5b"></i>Exam date</span><span><i class="f2s-ch-dot" style="background:#68b98b"></i>Checked in</span><span><i class="f2s-ch-dot" style="background:#68b98b55"></i>F2S done only</span><span><i class="f2s-ch-dot" style="background:#8d8d8d"></i>Day off</span><span><i class="f2s-ch-dot" style="background:#d9a755"></i>Challenge period</span>${checked&&selected===data.active_checkin_date?'<button class="f2s-global-share-card" id="f2sGlobalShareCard" type="button" aria-label="Share T5 completion card" title="Share completion card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>':''}</div>
+    <div class="f2s-ch-calendar-legend f2s-global-legend"><span><i class="f2s-ch-dot" style="background:#e05b5b"></i>Exam</span><span><i class="f2s-ch-dot" style="background:#68b98b"></i>T5</span><span><i class="f2s-ch-dot" style="background:#68b98b55"></i>F2S</span><span><i class="f2s-ch-dot" style="background:#8d8d8d"></i>off</span><span><i class="f2s-ch-dot" style="background:#d9a755"></i>Challenge Period</span>${checked&&selected===data.active_checkin_date?'<button class="f2s-global-share-card" id="f2sGlobalShareCard" type="button" aria-label="Share T5 completion card" title="Share completion card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>':''}</div>
     <div class="f2s-global-selected"><div><div class="f2s-ch-kicker">SELECTED DAY · ${esc(selected)}</div><h3 style="${checked?'white-space:nowrap;':''}">${checked?'Alhamdulillah T5 done':selected===now?'Alhamdulillah T5 done':esc(selected)}</h3>${checked?`<div style="margin-top:4px;display:flex;align-items:center;gap:6px;white-space:nowrap;color:#b9ad91;font-size:12px;line-height:1.35"><span style="color:#c7ad7b;font-size:10px;font-weight:650;letter-spacing:.06em">STUDY TIME</span><strong style="color:#e8d5ad;font-size:13px;font-variant-numeric:tabular-nums;font-weight:700">${selectedStudyTime||'00:00:00'}</strong></div>`:`<p class="f2s-ch-note">${actionable?'Complete all T5 requirements and F2S mandatory tasks in Study → Tasks. Today’s timer total will be used automatically.':selectedDay.is_future?'Future dates cannot be checked in.':'Past dates are read-only; select a checked date to review its study time.'}</p>`}</div>
       <div class="f2s-global-actions">${checked&&actionable?'<button class="f2s-ch-btn f2s-global-uncheck" id="f2sGlobalUncheck" type="button">Uncheck today</button>':`<button class="f2s-ch-btn primary" id="f2sGlobalCheck" type="button" ${actionable&&!checked?'':'disabled'}>✓ Check in</button>`}</div>
     </div>
@@ -15951,6 +15951,7 @@ function bindCalendar(){
   const ticker=$('f2sImportantDayTicker');
   const readImportantDay=()=>{try{return JSON.parse(localStorage.getItem('f2s_important_day_v1')||'null')}catch(_){return null}};
   const paintImportantDay=()=>{
+    if(window.__f2sCountdownsReady)return;
     const item=readImportantDay(),name=$('f2sImportantDayName'),count=$('f2sImportantDayCount');
     if(!name||!count)return;
     if(!item||!/^\d{4}-\d{2}-\d{2}$/.test(String(item.date||''))){name.textContent='Set exam date';count.innerHTML='<span class=\"f2s-idt-add-date\">＋ Add date</span>';return;}
@@ -29564,8 +29565,8 @@ body.f2s-study-system-open #f2sStudySystemPage{display:block}
 <div id="f2sStudySystemPage" aria-label="F2S Study System">
  <div class="f2ss-wrap">
   <header class="f2ss-head"><div><div class="f2ss-kicker">FAJR TO SUCCESS · FOCUS SPACE</div></div><button type="button" class="f2ss-goal-settings-btn" id="f2ssGoalSettingsOpen" aria-label="Study settings" title="Study goal &amp; avatar settings">⚙</button></header>
-  <button type="button" class="f2s-important-day-ticker" id="f2sImportantDayTicker" aria-label="Edit exam countdown">
-    <span class="f2s-idt-icon">⌛</span><span class="f2s-idt-copy"><small>EXAM COUNTDOWN</small><strong id="f2sImportantDayName">Set exam date</strong></span><span class="f2s-idt-count" id="f2sImportantDayCount">＋ Add date</span><span class="f2s-idt-edit">✎</span>
+  <button type="button" class="f2s-important-day-ticker" id="f2sImportantDayTicker" aria-label="Open countdowns">
+    <span class="f2s-idt-icon">⌛</span><span class="f2s-idt-copy"><small>EXAM COUNTDOWN</small><strong id="f2sImportantDayName">Set exam date</strong></span><span class="f2s-idt-count" id="f2sImportantDayCount">＋ Add date</span><span class="f2s-idt-edit">›</span>
   </button>
   <section class="f2ss-hero">
    <div class="f2ss-hero-top"><div class="f2ss-pomo-compact"><button class="f2ss-pomo-toggle" id="f2ssPomodoro" type="button" aria-pressed="false"><span class="f2ss-pomo-switch" aria-hidden="true"><i></i></span><span>Pomodoro</span></button></div><div class="f2ss-goal-wrap"><div class="f2ss-goal" id="f2ssDailyGoalDisplay">DAILY GOAL · 05:00 HRS</div></div></div>
@@ -31518,56 +31519,195 @@ $('f2ssTaskTimers').addEventListener('click',e=>{const menu=e.target.closest('[d
 @media(max-width:380px){.f2ss-fajr-start-row{gap:5px}.f2ss-fajr-qaza-compact{padding:5px 6px;font-size:8px}}
 </style>
 
+<style id="f2s-countdowns-sheet-v1">
+/* Countdowns list: compact Active / Ended, one pinned as Main (shown above the timer card). */
+#f2sCountdownsSheet{position:fixed;inset:0;z-index:100500;display:flex;flex-direction:column;background:radial-gradient(520px 240px at 0% 0%,rgba(52,98,70,.14),transparent 70%),#050a07;color:#e5eee8;font-family:Inter,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.f2s-cd-head{position:relative;flex:0 0 auto;height:52px;display:flex;align-items:center;justify-content:center;border-bottom:1px solid rgba(104,157,125,.10)}
+.f2s-cd-head h2{margin:0;font:650 15px Inter,sans-serif;letter-spacing:.01em;color:#e5eee8}
+.f2s-cd-close{position:absolute;left:12px;top:8px;width:36px;height:36px;border-radius:11px;border:1px solid rgba(112,163,130,.20);background:#0e1812;color:#cfe0d4;font-size:20px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+.f2s-cd-body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:2px 14px 28px;max-width:560px;width:100%;margin:0 auto;box-sizing:border-box}
+.f2s-cd-sec{display:flex;align-items:center;justify-content:space-between;padding:14px 4px 7px;color:#7f9f8b;font:700 10px Inter,sans-serif;letter-spacing:.09em;text-transform:uppercase}
+.f2s-cd-sec span:last-child{min-width:18px;padding:1px 6px;border-radius:99px;background:rgba(104,157,125,.12);color:#9fc4ab;text-align:center;letter-spacing:0}
+.f2s-cd-card{border:1px solid rgba(104,157,125,.20);border-radius:13px;background:linear-gradient(145deg,#0c1711,#080f0b);overflow:hidden}
+.f2s-cd-row,.f2s-cd-add{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;border:0;border-bottom:1px solid rgba(104,157,125,.11);background:transparent;color:inherit;text-align:left;cursor:pointer;font-family:inherit}
+.f2s-cd-row:last-child,.f2s-cd-add:last-child{border-bottom:0}
+.f2s-cd-row:active,.f2s-cd-add:active{background:rgba(80,133,98,.10)}
+.f2s-cd-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.f2s-cd-title{display:flex;align-items:center;gap:7px;font:650 14px/1.25 Inter,sans-serif;color:#eaf3ed;min-width:0;overflow-wrap:anywhere}
+.f2s-cd-badge{flex:0 0 auto;padding:2px 6px;border-radius:5px;background:rgba(92,158,114,.16);border:1px solid rgba(120,184,138,.22);color:#9bd2ac;font:700 8.5px Inter,sans-serif;letter-spacing:.06em;text-transform:uppercase}
+.f2s-cd-date{color:#76907f;font:500 11px Inter,sans-serif}
+.f2s-cd-right{display:flex;align-items:center;gap:5px;flex:0 0 auto}
+.f2s-cd-left{color:#b2d6bb;font:650 12px Inter,sans-serif;white-space:nowrap}
+.f2s-cd-row.ended .f2s-cd-left{color:#6a8373;font-weight:500}
+.f2s-cd-row.ended .f2s-cd-title{color:#aebfb3}
+.f2s-cd-chev{color:#4f6a5a;font-size:17px;line-height:1}
+.f2s-cd-add{justify-content:flex-start;gap:10px;color:#8fd3a4;font:600 13px Inter,sans-serif}
+.f2s-cd-plus{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;background:rgba(92,158,114,.18);border:1px solid rgba(120,184,138,.30);color:#a9dcb8;font-size:15px;font-weight:700}
+.f2s-cd-note{margin:12px 4px 0;color:#617a6b;font:10px/1.55 Inter,sans-serif}.f2s-cd-note b{color:#9bd2ac}
+.f2s-cd-pin{width:100%;margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid rgba(112,163,130,.25);border-radius:11px;background:linear-gradient(145deg,#0d1711,#080e0b);color:#e1eee5;text-align:left;cursor:pointer;font-family:Inter,sans-serif}
+.f2s-cd-pin-text{display:flex;flex-direction:column;gap:2px}.f2s-cd-pin-text b{font:650 12px Inter,sans-serif}.f2s-cd-pin-text small{color:#789783;font:500 10px Inter,sans-serif}
+.f2s-cd-switch{position:relative;flex:0 0 auto;width:38px;height:22px;border-radius:99px;background:#1b2a21;border:1px solid rgba(112,163,130,.3);transition:background .15s}
+.f2s-cd-switch i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#7f9a89;transition:transform .15s,background .15s}
+.f2s-cd-pin[aria-pressed="true"] .f2s-cd-switch{background:#2c6a45}.f2s-cd-pin[aria-pressed="true"] .f2s-cd-switch i{transform:translateX(16px);background:#d8f0df}
+/* The floating + (timer / tasks / planner) must not sit on top of overlays. */
+body:has(#f2sCountdownsSheet) .f2ss-floating-fab,
+body:has(#f2sImportantDayModal) .f2ss-floating-fab,
+body:has(:is(.f2ss-goal-modal,.f2ss-pomo-modal,.f2ss-av-modal,.f2ss-sub-modal).open) .f2ss-floating-fab{display:none!important}
+</style>
+
 <script id="f2s-study-exam-countdown-binding">
 (function(){
   if(window.__f2sStudyExamCountdownBound)return;
   window.__f2sStudyExamCountdownBound=true;
-  const read=()=>{try{return JSON.parse(localStorage.getItem('f2s_important_day_v1')||'null')}catch(_){return null}};
+  window.__f2sCountdownsReady=true;
+  const KEY='f2s_countdowns_v1',LEGACY='f2s_important_day_v1',ISO=/^\d{4}-\d{2}-\d{2}$/;
+  const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const pad=n=>String(n).padStart(2,'0');
+  const uid=()=>'cd'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const parse=k=>{const p=k.split('-').map(Number);return new Date(p[0],p[1]-1,p[2],0,0,0,0)};
+  const todayMid=()=>{const n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate())};
+  const diffDays=k=>Math.round((parse(k)-todayMid())/86400000);
+  const fmtLong=k=>parse(k).toLocaleDateString('en-US',{weekday:'short',month:'2-digit',day:'2-digit',year:'numeric'});
+  const fmtShort=k=>parse(k).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+
+  /* ---------- storage: list of countdowns, one of them pinned as "main" ---------- */
+  const normalize=list=>{
+    let seen=false;
+    return list.filter(x=>x&&ISO.test(String(x.date||''))).map(x=>{
+      const main=!!x.main&&!seen;if(main)seen=true;
+      return {id:String(x.id||uid()),title:String(x.title||'Exam').slice(0,42),date:x.date,main};
+    });
+  };
+  const pick=list=>{
+    const active=list.filter(x=>diffDays(x.date)>=0).sort((a,b)=>a.date.localeCompare(b.date));
+    return active.find(x=>x.main)||active[0]||null;
+  };
+  const mirror=list=>{
+    /* The T5 calendar red exam marker reads this older single-date key. */
+    try{const p=pick(list);if(p)localStorage.setItem(LEGACY,JSON.stringify({title:p.title,date:p.date}));else localStorage.removeItem(LEGACY)}catch(_){}
+  };
+  const save=list=>{
+    list=normalize(list);
+    try{localStorage.setItem(KEY,JSON.stringify({list}))}catch(_){}
+    mirror(list);return list;
+  };
+  const load=()=>{
+    try{const raw=JSON.parse(localStorage.getItem(KEY)||'null');if(raw&&Array.isArray(raw.list))return normalize(raw.list)}catch(_){}
+    let list=[];
+    try{const old=JSON.parse(localStorage.getItem(LEGACY)||'null');if(old&&ISO.test(String(old.date||'')))list=[{id:uid(),title:String(old.title||'Exam'),date:old.date,main:true}]}catch(_){}
+    return list.length?save(list):list;
+  };
+
+  /* ---------- ticker above the timer card ---------- */
   const paint=()=>{
-    const item=read(),name=document.getElementById('f2sImportantDayName'),count=document.getElementById('f2sImportantDayCount');
+    const name=document.getElementById('f2sImportantDayName'),count=document.getElementById('f2sImportantDayCount');
     if(!name||!count)return;
-    if(!item||!/^\d{4}-\d{2}-\d{2}$/.test(String(item.date||''))){name.textContent='Set exam date';count.innerHTML='<span class="f2s-idt-add-date">＋ Add date</span>';return;}
-    name.textContent=String(item.title||'Exam');
-    const [y,m,d]=item.date.split('-').map(Number),target=new Date(y,m-1,d,0,0,0,0),remaining=target.getTime()-Date.now();
+    const item=pick(load());
+    if(!item){name.textContent='Set exam date';count.innerHTML='<span class="f2s-idt-add-date">＋ Add date</span>';return;}
+    name.textContent=item.title;
+    const remaining=parse(item.date).getTime()-Date.now();
     if(remaining<=0){count.innerHTML='<span class="f2s-idt-passed">Exam day reached</span>';return;}
     const total=Math.floor(remaining/1000),days=Math.floor(total/86400),hours=Math.floor((total%86400)/3600),mins=Math.floor((total%3600)/60),secs=total%60;
-    const unit=(v,label)=>`<span class="f2s-idt-time-unit"><b>${String(v).padStart(2,'0')}</b><small>${label}</small></span>`;
-    count.innerHTML=`<span class="f2s-idt-time">${unit(days,'DAY')}${unit(hours,'HRS')}${unit(mins,'MIN')}${unit(secs,'SEC')}</span>`;
+    const unit=(v,l)=>'<span class="f2s-idt-time-unit"><b>'+pad(v)+'</b><small>'+l+'</small></span>';
+    count.innerHTML='<span class="f2s-idt-time">'+unit(days,'DAY')+unit(hours,'HRS')+unit(mins,'MIN')+unit(secs,'SEC')+'</span>';
   };
+  mirror(load());
   if(window.__f2sStudyExamCountdownTimer)clearInterval(window.__f2sStudyExamCountdownTimer);
   window.__f2sStudyExamCountdownTimer=setInterval(paint,1000);
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',paint,{once:true});else paint();
 
-  document.addEventListener('click',function(event){
-    const trigger=event.target.closest('#f2sImportantDayTicker');
-    if(!trigger)return;
-    event.preventDefault();
+  /* ---------- Countdowns sheet (Active / Ended) ---------- */
+  let sheet=null;
+  const closeSheet=()=>{if(sheet){sheet.remove();sheet=null}paint()};
+  const rowHtml=(x,ended)=>{
+    const d=diffDays(x.date);
+    const right=ended?'D+'+(-d):(d===0?'Today':'in '+d+' day'+(d===1?'':'s'));
+    return '<button type="button" class="f2s-cd-row'+(ended?' ended':'')+'" data-cd-id="'+esc(x.id)+'"><span class="f2s-cd-main"><span class="f2s-cd-title">'+esc(x.title)+(x.main&&!ended?'<span class="f2s-cd-badge">Main</span>':'')+'</span><span class="f2s-cd-date">'+fmtLong(x.date)+'</span></span><span class="f2s-cd-right"><span class="f2s-cd-left">'+right+'</span><span class="f2s-cd-chev">›</span></span></button>';
+  };
+  const renderSheet=()=>{
+    if(!sheet)return;
+    const list=load();
+    const active=list.filter(x=>diffDays(x.date)>=0);
+    const shownMain=pick(list);
+    active.sort((a,b)=>((shownMain&&b.id===shownMain.id)-(shownMain&&a.id===shownMain.id))||a.date.localeCompare(b.date));
+    const ended=list.filter(x=>diffDays(x.date)<0).sort((a,b)=>b.date.localeCompare(a.date));
+    const activeRows=active.map(x=>rowHtml(Object.assign({},x,{main:!!shownMain&&x.id===shownMain.id}),false)).join('');
+    const addRow='<button type="button" class="f2s-cd-add" data-cd-add><span class="f2s-cd-plus">＋</span><span>Add countdown</span></button>';
+    sheet.querySelector('.f2s-cd-body').innerHTML=
+      '<div class="f2s-cd-sec"><span>Active</span><span>'+active.length+'</span></div><div class="f2s-cd-card">'+activeRows+addRow+'</div>'+
+      (ended.length?'<div class="f2s-cd-sec"><span>Ended</span><span>'+ended.length+'</span></div><div class="f2s-cd-card">'+ended.map(x=>rowHtml(x,true)).join('')+'</div>':'')+
+      '<p class="f2s-cd-note">The countdown marked <b>Main</b> is shown above the timer card. Open any countdown to rename, change its date, pin it as Main, or delete it.</p>';
+  };
+  const openSheet=()=>{
+    if(sheet)return;
+    mirror(load());
+    sheet=document.createElement('div');sheet.id='f2sCountdownsSheet';sheet.setAttribute('role','dialog');sheet.setAttribute('aria-modal','true');sheet.setAttribute('aria-label','Countdowns');
+    sheet.innerHTML='<div class="f2s-cd-head"><button type="button" class="f2s-cd-close" aria-label="Close">×</button><h2>Countdowns</h2></div><div class="f2s-cd-body"></div>';
+    document.body.appendChild(sheet);
+    sheet.querySelector('.f2s-cd-close').onclick=closeSheet;
+    sheet.addEventListener('click',e=>{
+      if(e.target.closest('[data-cd-add]')){openEditor(null);return}
+      const row=e.target.closest('[data-cd-id]');if(row)openEditor(row.getAttribute('data-cd-id'));
+    });
+    renderSheet();
+  };
+
+  /* ---------- add / edit dialog ---------- */
+  const openEditor=id=>{
     document.getElementById('f2sImportantDayModal')?.remove();
-    const old=read()||{};
-    const overlay=document.createElement('div');overlay.id='f2sImportantDayModal';overlay.className='f2s-idt-modal';
-    const safeTitle=String(old.title||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    const shownDate=old.date?new Date(old.date+'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'Select exam date';
-    overlay.innerHTML=`<div class="f2s-idt-dialog" role="dialog" aria-modal="true" aria-labelledby="f2sImportantDayTitle"><div class="f2s-idt-modal-head"><div><small>EXAM COUNTDOWN SETTINGS</small><h3 id="f2sImportantDayTitle">Exam date</h3></div><button type="button" class="f2s-idt-close" aria-label="Close">×</button></div><label>Exam name<input id="f2sImportantDayInputName" maxlength="42" placeholder="e.g. Semester Final" value="${safeTitle}"></label><label>Exam date<button type="button" id="f2sExamDateTrigger" class="f2s-exam-date-trigger" aria-expanded="false"><span id="f2sExamDateLabel">${shownDate}</span><span aria-hidden="true">▾</span></button><input id="f2sImportantDayInputDate" type="hidden" value="${String(old.date||'')}"></label><div id="f2sExamCalendar" class="f2s-exam-calendar" hidden></div><div class="f2s-idt-modal-actions"><button type="button" class="f2s-idt-remove" ${old.date?'':'hidden'}>Remove</button><span></span><button type="button" class="f2s-idt-cancel">Cancel</button><button type="button" class="f2s-idt-save">Save</button></div><p class="f2s-idt-hint">Tap the exam countdown anytime to change the name or date.</p></div>`;
+    const all=load(),old=id?all.find(x=>x.id===id):null,shownMain=pick(all);
+    const cur=old||{title:'',date:'',main:!all.some(x=>diffDays(x.date)>=0)};
+    let pinned=old?(!!shownMain&&shownMain.id===old.id):cur.main;
+    const overlay=document.createElement('div');overlay.id='f2sImportantDayModal';overlay.className='f2s-idt-modal';overlay.style.zIndex='100600';
+    overlay.innerHTML='<div class="f2s-idt-dialog" role="dialog" aria-modal="true"><div class="f2s-idt-modal-head"><div><small>'+(old?'EDIT COUNTDOWN':'NEW COUNTDOWN')+'</small><h3>'+(old?'Edit countdown':'Add countdown')+'</h3></div><button type="button" class="f2s-idt-close" aria-label="Close">×</button></div>'+
+      '<label>Name<input id="f2sImportantDayInputName" maxlength="42" placeholder="e.g. Semester Final" value="'+esc(cur.title)+'"></label>'+
+      '<label>Date<button type="button" id="f2sExamDateTrigger" class="f2s-exam-date-trigger" aria-expanded="false"><span id="f2sExamDateLabel">'+(cur.date?fmtShort(cur.date):'Select date')+'</span><span aria-hidden="true">▾</span></button><input id="f2sImportantDayInputDate" type="hidden" value="'+esc(cur.date)+'"></label>'+
+      '<div id="f2sExamCalendar" class="f2s-exam-calendar" hidden></div>'+
+      '<button type="button" class="f2s-cd-pin" id="f2sCdPin" aria-pressed="'+pinned+'"><span class="f2s-cd-pin-text"><b>Show on timer card</b><small>Pin as Main countdown</small></span><span class="f2s-cd-switch"><i></i></span></button>'+
+      '<div class="f2s-idt-modal-actions"><button type="button" class="f2s-idt-remove" '+(old?'':'hidden')+'>Delete</button><span></span><button type="button" class="f2s-idt-cancel">Cancel</button><button type="button" class="f2s-idt-save">Save</button></div><p class="f2s-idt-hint"></p></div>';
     document.body.appendChild(overlay);
-    const close=()=>overlay.remove();
+    const close=()=>overlay.remove(),hint=overlay.querySelector('.f2s-idt-hint');
     overlay.querySelector('.f2s-idt-close').onclick=close;
     overlay.querySelector('.f2s-idt-cancel').onclick=close;
     overlay.addEventListener('click',e=>{if(e.target===overlay)close()});
+    overlay.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+    const pinBtn=overlay.querySelector('#f2sCdPin');
+    pinBtn.onclick=()=>{pinned=!pinned;pinBtn.setAttribute('aria-pressed',String(pinned))};
     const dateField=overlay.querySelector('#f2sImportantDayInputDate'),dateLabel=overlay.querySelector('#f2sExamDateLabel'),calendar=overlay.querySelector('#f2sExamCalendar'),dateTrigger=overlay.querySelector('#f2sExamDateTrigger');
-    let shownMonth=(()=>{const v=dateField.value,d=v?new Date(v+'T00:00:00'):new Date();return new Date(d.getFullYear(),d.getMonth(),1)})();
+    let shownMonth=(()=>{const v=dateField.value,d=v?parse(v):new Date();return new Date(d.getFullYear(),d.getMonth(),1)})();
     const render=()=>{
-      const y=shownMonth.getFullYear(),m=shownMonth.getMonth(),first=new Date(y,m,1),offset=(first.getDay()+6)%7,days=new Date(y,m+1,0).getDate(),selected=dateField.value;
+      const y=shownMonth.getFullYear(),m=shownMonth.getMonth(),offset=(new Date(y,m,1).getDay()+6)%7,days=new Date(y,m+1,0).getDate(),selected=dateField.value;
       const cells=Array.from({length:offset},()=>'<span class="f2s-exam-day empty"></span>');
-      for(let n=1;n<=days;n++){const key=y+'-'+String(m+1).padStart(2,'0')+'-'+String(n).padStart(2,'0');cells.push(`<button type="button" class="f2s-exam-day ${key===selected?'selected':''}" data-exam-date="${key}">${n}</button>`)}
-      calendar.innerHTML=`<div class="f2s-exam-cal-head"><button type="button" data-exam-month="-1" aria-label="Previous month">‹</button><strong>${shownMonth.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</strong><button type="button" data-exam-month="1" aria-label="Next month">›</button></div><div class="f2s-exam-weekdays"><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span></div><div class="f2s-exam-days">${cells.join('')}</div>`;
+      for(let n=1;n<=days;n++){const key=y+'-'+pad(m+1)+'-'+pad(n);cells.push('<button type="button" class="f2s-exam-day '+(key===selected?'selected':'')+'" data-exam-date="'+key+'">'+n+'</button>')}
+      calendar.innerHTML='<div class="f2s-exam-cal-head"><button type="button" data-exam-month="-1" aria-label="Previous month">‹</button><strong>'+shownMonth.toLocaleDateString('en-US',{month:'long',year:'numeric'})+'</strong><button type="button" data-exam-month="1" aria-label="Next month">›</button></div><div class="f2s-exam-weekdays"><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span></div><div class="f2s-exam-days">'+cells.join('')+'</div>';
       calendar.querySelectorAll('[data-exam-month]').forEach(b=>b.onclick=()=>{shownMonth=new Date(y,m+Number(b.dataset.examMonth),1);render()});
-      calendar.querySelectorAll('[data-exam-date]').forEach(b=>b.onclick=()=>{dateField.value=b.dataset.examDate;dateLabel.textContent=new Date(b.dataset.examDate+'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});calendar.querySelectorAll('.f2s-exam-day').forEach(x=>x.classList.toggle('selected',x===b));calendar.hidden=true;dateTrigger.setAttribute('aria-expanded','false')});
+      calendar.querySelectorAll('[data-exam-date]').forEach(b=>b.onclick=()=>{dateField.value=b.dataset.examDate;dateLabel.textContent=fmtShort(b.dataset.examDate);calendar.hidden=true;dateTrigger.setAttribute('aria-expanded','false')});
     };
     dateTrigger.onclick=()=>{calendar.hidden=!calendar.hidden;dateTrigger.setAttribute('aria-expanded',String(!calendar.hidden));if(!calendar.hidden)render()};
-    overlay.querySelector('.f2s-idt-remove').onclick=()=>{localStorage.removeItem('f2s_important_day_v1');close();paint();};
-    overlay.querySelector('.f2s-idt-save').onclick=()=>{const title=overlay.querySelector('#f2sImportantDayInputName').value.trim()||'Exam',date=dateField.value;if(!date){const hint=overlay.querySelector('.f2s-idt-hint');hint.textContent='Please select an exam date first.';hint.style.color='#e0a36a';return;}localStorage.setItem('f2s_important_day_v1',JSON.stringify({title,date}));close();paint();};
-    overlay.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+    const rm=overlay.querySelector('.f2s-idt-remove');let armed=false;
+    rm.onclick=()=>{
+      if(!armed){armed=true;rm.textContent='Tap again to delete';return}
+      let list=load().filter(x=>x.id!==id);
+      if(old&&shownMain&&shownMain.id===old.id){const next=list.filter(x=>diffDays(x.date)>=0).sort((a,b)=>a.date.localeCompare(b.date))[0];if(next)list=list.map(x=>Object.assign({},x,{main:x.id===next.id}))}
+      save(list);close();renderSheet();paint();
+    };
+    overlay.querySelector('.f2s-idt-save').onclick=()=>{
+      const title=overlay.querySelector('#f2sImportantDayInputName').value.trim()||'Exam',date=dateField.value;
+      if(!date){hint.textContent='Please select a date first.';hint.style.color='#e0a36a';return}
+      let list=load();
+      const rec={id:old?old.id:uid(),title,date,main:pinned};
+      list=old?list.map(x=>x.id===old.id?rec:x):list.concat([rec]);
+      if(pinned)list=list.map(x=>Object.assign({},x,{main:x.id===rec.id}));
+      else list=list.map(x=>x.id===rec.id?Object.assign({},x,{main:false}):x);
+      save(list);close();renderSheet();paint();
+    };
+  };
+
+  document.addEventListener('click',function(event){
+    if(!event.target.closest('#f2sImportantDayTicker'))return;
+    event.preventDefault();openSheet();
   });
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&sheet&&!document.getElementById('f2sImportantDayModal'))closeSheet()});
 })();
 </script>
 
@@ -33359,7 +33499,9 @@ body.eg-info-open #f2sGlobalNav{display:none!important}
  function loadCounts(){try{const c=JSON.parse(localStorage.getItem(COUNTS_KEY)||'{}')||{};groups.forEach(g=>{if(Number.isFinite(c[g.id]))g.members=c[g.id]})}catch(_){}}
  let countsBusy=false;
  async function syncGroupCounts(){const sb=window.f2sSupabase;if(!sb||countsBusy)return;countsBusy=true;try{const res=await Promise.all(groups.map(g=>sb.from(MEMBERS_TABLE).select('user_id',{count:'exact',head:true}).eq('group_id',g.id).then(r=>({id:g.id,n:r.error||!Number.isFinite(r.count)?null:r.count}),()=>({id:g.id,n:null}))));const c={};let changed=false;res.forEach(x=>{if(x.n===null)return;c[x.id]=x.n;const g=groups.find(z=>z.id===x.id);if(g&&g.members!==x.n){g.members=x.n;changed=true}});try{const old=JSON.parse(localStorage.getItem(COUNTS_KEY)||'{}')||{};localStorage.setItem(COUNTS_KEY,JSON.stringify({...old,...c}))}catch(_){}if(changed){save();if(document.body.classList.contains('f2s-education-groups-open')&&!$('egListView').hidden)render()}}catch(e){console.warn('[F2S Groups] Member count sync failed',e?.message||e)}finally{countsBusy=false}}
- async function dbGroupRoster(id){const sb=window.f2sSupabase;if(!sb)return[];try{const r=await sb.from(MEMBERS_TABLE).select('user_id,group_id,display_name,f2s_id,joined_at').eq('group_id',id);if(r.error)throw r.error;let rows=r.data||[];const missing=rows.filter(m=>!m.display_name||String(m.display_name).trim()==='F2Sian');if(missing.length){try{const pr=await sb.from('f2s_member_profiles').select('user_id,display_name,f2s_id').in('user_id',missing.map(m=>m.user_id));if(!pr.error){const map=new Map((pr.data||[]).map(x=>[String(x.user_id),x]));rows=rows.map(m=>({...m,...(map.get(String(m.user_id))||{}),display_name:map.get(String(m.user_id))?.display_name||m.display_name,f2s_id:map.get(String(m.user_id))?.f2s_id||m.f2s_id}))}}catch(_){}}return rows}catch(e){console.warn('[F2S Groups] Roster fetch failed',e.message||e);return[]}}
+ async function dbGroupRoster(id){const sb=window.f2sSupabase;if(!sb)return[];try{const r=await sb.from(MEMBERS_TABLE).select('user_id,group_id,display_name,f2s_id,joined_at').eq('group_id',id);if(r.error)throw r.error;let rows=r.data||[];const missing=rows.filter(m=>!m.display_name||String(m.display_name).trim()==='F2Sian');if(missing.length){try{const pr=await sb.from('f2s_member_profiles').select('user_id,display_name,f2s_id').in('user_id',missing.map(m=>m.user_id));if(!pr.error){const map=new Map((pr.data||[]).map(x=>[String(x.user_id),x]));rows=rows.map(m=>({...m,...(map.get(String(m.user_id))||{}),display_name:map.get(String(m.user_id))?.display_name||m.display_name,f2s_id:map.get(String(m.user_id))?.f2s_id||m.f2s_id}))}}catch(_){}}try{if(!(await isAdmin())){let hide=null;try{const hr=await sb.rpc('f2s_group_hidden_admin_ids');if(!hr.error&&Array.isArray(hr.data))hide=new Set(hr.data.map(x=>String(x&&typeof x==='object'?(x.user_id||Object.values(x)[0]):x)))}catch(_){}
+ if(!hide){hide=new Set();const ar=await sb.from('f2s_group_roles').select('user_id').eq('group_id','__admin__').eq('role','admin');if(!ar.error){const ids=new Set((ar.data||[]).map(x=>String(x.user_id)));const cand=rows.filter(m=>ids.has(String(m.user_id)));if(cand.length){const pr2=await sb.from('f2s_member_profiles').select('user_id,f2s_id').in('user_id',cand.map(m=>m.user_id));if(pr2&&!pr2.error&&Array.isArray(pr2.data)){pr2.data.forEach(x=>{const u=String(x.user_id);const row=cand.find(m=>String(m.user_id)===u);if(!String(x.f2s_id||'').trim()&&!String((row&&row.f2s_id)||'').trim())hide.add(u)})}}}}
+ if(hide.size)rows=rows.filter(m=>!hide.has(String(m.user_id)))}}catch(_){}return rows}catch(e){console.warn('[F2S Groups] Roster fetch failed',e.message||e);return[]}}
  function profile(){return window.__f2sProfile||window.f2sProfile||{}}
  function displayName(){const p=profile();return String(p.display_name||p.user_name||p.name||window.__f2sDisplayName||'').trim()}
  async function resolveMemberName(u){let n=displayName();const p=profile();if(!n)n=String(p.full_name||'').trim();try{const sb=window.f2sSupabase;if(sb&&u?.id){const r=await sb.from('f2s_member_profiles').select('display_name,f2s_id').eq('user_id',u.id).maybeSingle();if(r.data?.display_name)n=r.data.display_name}}catch(_){}if(!n)n=String(u?.user_metadata?.display_name||u?.user_metadata?.name||u?.email?.split('@')[0]||'F2S Member').trim();return n||'F2S Member'}
@@ -33430,7 +33572,7 @@ const adm=EG_ALWAYS.map(id=>groups.find(g=>g.id===id)).filter(Boolean);return [{
  function card(g,joined){
   try{const _ov=JSON.parse(localStorage.getItem('f2s_group_admin_settings_v1')||'{}')||{};g=Object.assign({},g,_ov[g.id]||{})}catch(_){}
   const _adm=(window.__f2sIsAdmin===true||window.f2sIsAdmin===true)&&!g.isDefault;const _lead=egIsLeaderSync(g),_pc=_lead?(egPend[g.id]||0):0;const n=g.isDefault?'Default community':!egIsCustom(g.id)?`${g.members||0} members · No limit`:`${g.members||0}/${g.capacity||'—'} members`;
-  return `<article class="eg-card" data-eg-card="${esc(g.id)}" tabindex="0" role="button" aria-label="View group details"><div class="eg-cardtop"><div><div class="eg-cat">${(tab==='all'&&egRankMap[g.id]&&(egRankMode!=='all'||egCatFilter!=='all'))?'Ranked #'+egRankMap[g.id]+' ':''}${esc(egCatShort(g.category))} ${g.isDefault?'· DEFAULT':''}${(!g.isDefault&&egPromoRank(g.id)&&egPromoRank(g.id)<=3)?' <span class="eg-promo-ago">· Promoted '+egAgo(g.promo)+'</span>':''}</div><h3 class="eg-name">${esc(g.name)}</h3></div><div class="eg-cardright">${egPillHtml(g)}${(g.isDefault||egMember(g)||_adm)&&egChatEnabled(g.id)?`<button type="button" class="eg-chatbtn" data-eg-chat="${esc(g.id)}" aria-label="Open group chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 20l1.4-4.3A7.5 7.5 0 1 1 20 11.5Z"/></svg><span class="eg-chatbadge" data-eg-badge="${esc(g.id)}" ${egUnread[g.id]?'':'hidden'}>${egUnread[g.id]>99?'99+':(egUnread[g.id]||'')}</span></button>`:''}</div></div><div class="eg-meta"><span>🎯 Goal ${esc(g.goal)}h</span><span>👥 ${esc(n)}</span><span>♛ ${esc(egLeaderName(g))}</span></div>${g.isDefault?'':egStatsRow(g)}${_pc>0?`<button type="button" class="eg-reqchip" data-eg-reqs="${esc(g.id)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6z"/></svg>${_pc} join request${_pc>1?'s':''}</button>`:''}<p class="eg-desc">${esc(g.description||'Study together and support one another.')}</p></article>`;
+  return `<article class="eg-card" data-eg-card="${esc(g.id)}" tabindex="0" role="button" aria-label="View group details"><div class="eg-cardtop"><div><div class="eg-cat">${(tab==='all'&&egRankMap[g.id]&&(egRankMode!=='all'||egCatFilter!=='all'))?'Ranked #'+egRankMap[g.id]+' ':''}${esc(egCatShort(g.category))} ${g.isDefault?'· DEFAULT':''}${(!g.isDefault&&egOv(g.id).pwdHash&&egPillText(g)!=='Locked')?' <span class="eg-lock-tag">&#128274; Locked</span>':''}${(!g.isDefault&&egPromoRank(g.id)&&egPromoRank(g.id)<=3)?' <span class="eg-promo-ago">· Promoted '+egAgo(g.promo)+'</span>':''}</div><h3 class="eg-name">${esc(g.name)}</h3></div><div class="eg-cardright">${egPillHtml(g)}${(g.isDefault||egMember(g)||_adm)&&egChatEnabled(g.id)?`<button type="button" class="eg-chatbtn" data-eg-chat="${esc(g.id)}" aria-label="Open group chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 20l1.4-4.3A7.5 7.5 0 1 1 20 11.5Z"/></svg><span class="eg-chatbadge" data-eg-badge="${esc(g.id)}" ${egUnread[g.id]?'':'hidden'}>${egUnread[g.id]>99?'99+':(egUnread[g.id]||'')}</span></button>`:''}</div></div><div class="eg-meta"><span>🎯 Goal ${esc(g.goal)}h</span><span>👥 ${esc(n)}</span><span>♛ ${esc(egLeaderName(g))}</span></div>${g.isDefault?'':egStatsRow(g)}${_pc>0?`<button type="button" class="eg-reqchip" data-eg-reqs="${esc(g.id)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6z"/></svg>${_pc} join request${_pc>1?'s':''}</button>`:''}<p class="eg-desc">${esc(g.description||'Study together and support one another.')}</p></article>`;
  }
 
  var egReorder=false;
@@ -33480,7 +33622,7 @@ const adm=EG_ALWAYS.map(id=>groups.find(g=>g.id===id)).filter(Boolean);return [{
   {const b=$('egCreateOpen'),m=tab==='mine';if(b.dataset.mode!==(m?'join':'create')){b.dataset.mode=m?'join':'create';b.setAttribute('aria-label',m?'Join more groups':'Create group');b.title=m?'Join more groups':'Create group';b.innerHTML=m?'<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8.5" cy="9" r="3"/><path d="M2.8 19c0-3 2.5-5 5.7-5s5.7 2 5.7 5"/><path d="M14.6 6.3a3 3 0 0 1 .9 5.4"/><path d="M16.4 14.3c2.5.4 4.2 2.2 4.2 4.7"/><path d="M19.5 3v4M17.5 5h4"/></svg>':'＋'}}
   try{egRefreshUnread()}catch(_){}try{egRefreshPend()}catch(_){}
  }
- function show(){egLoadStats();try{egEligRefresh(true)}catch(_){}try{egNPaint();egNPoll()}catch(_){}document.body.classList.add('f2s-education-groups-open');document.body.classList.remove('f2s-study-system-open','f2s-home-drawer-open');nav.querySelectorAll('[data-dest]').forEach(b=>b.classList.toggle('active',b.dataset.dest==='groups'));root.scrollTop=0;tab='mine';render();egRefreshGroupDirectory().then(()=>{if(document.body.classList.contains('f2s-education-groups-open')&&!$('egListView').hidden)render()});egStartRegistrySync();egSyncMyRequests();try{window.__f2sGroupSettingsPull&&window.__f2sGroupSettingsPull()}catch(_){}}
+ function show(){try{egPullSettings()}catch(_){}egLoadStats();try{egEligRefresh(true)}catch(_){}try{egNPaint();egNPoll()}catch(_){}document.body.classList.add('f2s-education-groups-open');document.body.classList.remove('f2s-study-system-open','f2s-home-drawer-open');nav.querySelectorAll('[data-dest]').forEach(b=>b.classList.toggle('active',b.dataset.dest==='groups'));root.scrollTop=0;tab='mine';render();egRefreshGroupDirectory().then(()=>{if(document.body.classList.contains('f2s-education-groups-open')&&!$('egListView').hidden)render()});egStartRegistrySync();egSyncMyRequests();try{window.__f2sGroupSettingsPull&&window.__f2sGroupSettingsPull()}catch(_){}}
  function hide(){document.body.classList.remove('f2s-education-groups-open','f2s-education-room-open');nav.querySelectorAll('[data-dest]').forEach(b=>b.classList.toggle('active',b.dataset.dest==='home'));closeRoomPresence();}
  function openRoute(){history.pushState({f2sType:'page',f2sPage:'groups'},'','#/groups');window.__f2sCurrentPage='groups';show()}
  window.__f2sLeaveGroups=function(){
@@ -34284,8 +34426,8 @@ async function egDeleteGroup(id,ownerId){
   document.body.appendChild(w);const on=w.querySelector('.egpick .on');if(on)on.scrollIntoView({block:'center'});
   w.addEventListener('click',e=>{if(e.target===w||e.target.closest('.egdlg-no')){w.remove();res(null);return}const b=e.target.closest('.egpick button');if(b){w.remove();res(b.dataset.v)}})})}
  const EG_UNL_KEY='f2s_group_unlocked_v1';
- const egUnl=()=>{try{return JSON.parse(localStorage.getItem(EG_UNL_KEY)||'{}')||{}}catch(_){return{}}};
- const egUnlSet=(id,h)=>{const m=egUnl();if(h)m[id]=h;else delete m[id];try{localStorage.setItem(EG_UNL_KEY,JSON.stringify(m))}catch(_){}};
+ const egUnlOwners=()=>{try{return JSON.parse(localStorage.getItem(EG_UNL_KEY+'_u')||'{}')||{}}catch(_){return{}}};const egUnl=()=>{try{const all=JSON.parse(localStorage.getItem(EG_UNL_KEY)||'{}')||{},own=egUnlOwners(),me=String((typeof egMeUid==='function'&&egMeUid())||'');const out={};Object.keys(all).forEach(k=>{if(me&&own[k]===me)out[k]=all[k]});return out}catch(_){return{}}};
+ const egUnlTs=()=>{try{return JSON.parse(localStorage.getItem(EG_UNL_KEY+'_ts')||'{}')||{}}catch(_){return{}}};const egUnlSet=(id,h)=>{let m={};try{m=JSON.parse(localStorage.getItem(EG_UNL_KEY)||'{}')||{}}catch(_){}const ow=egUnlOwners();if(h){m[id]=h;ow[id]=String((typeof egMeUid==='function'&&egMeUid())||'')}else{delete m[id];delete ow[id]}try{localStorage.setItem(EG_UNL_KEY,JSON.stringify(m));localStorage.setItem(EG_UNL_KEY+'_u',JSON.stringify(ow))}catch(_){}try{const t=egUnlTs();if(h)t[id]=Date.now();else delete t[id];localStorage.setItem(EG_UNL_KEY+'_ts',JSON.stringify(t))}catch(_){}};
  async function egHash(id,pw){const s='f2s-group:'+id+':'+pw;try{if(window.crypto&&crypto.subtle){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('')}}catch(_){}let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return 'x'+(h>>>0).toString(16)}
  const EG_LOCK_SVG='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor"/></svg>';
  const egPwdField=(label,ph,ac)=>`<label class="egpw-l">${label}<span class="egpw-f"><input type="password" maxlength="40" placeholder="${ph}" autocomplete="${ac}"><button type="button" class="egpw-eye" tabindex="-1">Show</button></span></label>`;
@@ -34301,7 +34443,7 @@ async function egDeleteGroup(id,ownerId){
    if(e.target===w||e.target.closest('.egpw-cancel')){close(false);return}
    if(egEye(e))return;
    if(e.target.closest('.egpw-rm')){const ok=await egDlg({title:'Remove password lock',message:'Anyone will be able to join and open this group without a password.',okText:'Remove lock',danger:true});if(!ok)return;egOvSave(id,{pwdHash:'',pwd:''});egUnlSet(id,'');egToast('Password lock removed');close(true);return}
-   if(e.target.closest('.egpw-save')){const p=a.value,q=b.value;if(p.length<4){err.textContent='Use at least 4 characters.';return}if(p!==q){err.textContent='Passwords do not match.';return}const h=await egHash(id,p);egOvSave(id,{pwdHash:h,pwd:''});egUnlSet(id,h);egToast('Group locked with a password');close(true)}
+   if(e.target.closest('.egpw-save')){const p=a.value,q=b.value;if(p.length<4){err.textContent='Use at least 4 characters.';return}if(p!==q){err.textContent='Passwords do not match.';return}const h=await egHash(id,p);const ok=await egOvSave(id,{pwdHash:h,pwd:''});if(!ok){err.textContent='Could not save the lock to the F2S server. Try again.';return}egToast('Group locked with a password');close(true)}
   });
   w.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();w.querySelector('.egpw-save').click()}})})}
  function egUnlockDialog(g,hash){return new Promise(res=>{const id=String(g.id);let fails=0,until=0;
@@ -34312,11 +34454,12 @@ async function egDeleteGroup(id,ownerId){
   const go=async()=>{const now=Date.now();if(now<until){err.textContent='Too many attempts. Try again in '+Math.ceil((until-now)/1000)+'s.';return}if(!inp.value){err.textContent='Enter the group password.';return}const h=await egHash(id,inp.value);if(h===hash){egUnlSet(id,hash);close(true);return}fails++;inp.value='';inp.focus();if(fails>=5){fails=0;until=Date.now()+30000;err.textContent='Too many attempts. Try again in 30s.'}else err.textContent='Incorrect password. '+(5-fails)+' attempt'+(5-fails===1?'':'s')+' left.'};
   w.addEventListener('click',e=>{if(e.target===w||e.target.closest('.egpw-cancel')){close(false);return}if(egEye(e))return;if(e.target.closest('.egpw-go'))go()});
   w.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();go()}})})}
- async function egGate(g){const id=String(g.id),o=egOv(id);if(g.isDefault||!o.pwdHash)return true;
-  if(egUnl()[id]===o.pwdHash)return true;
+ async function egGate(g){const id=String(g.id);if(!g.isDefault){try{await egPullSettings()}catch(_){}}const o=egOv(id);if(g.isDefault||!o.pwdHash)return true;
+  if(memberships.includes(id))return true;
   try{if(await isAdmin())return true}catch(_){}
-  try{const u=await dbUser();const r=u&&(o.roles||{})[u.id];if(r==='leader'||r==='manager')return true}catch(_){}
+  try{const u=await dbUser();if(u){if(o.creatorId&&String(o.creatorId)===String(u.id))return true;const r=(o.roles||{})[u.id];if(r==='leader')return true}}catch(_){}
   if(g.leader&&displayName()&&String(g.leader)===displayName())return true;
+  {const t=egUnlTs()[id];if(egUnl()[id]===o.pwdHash&&t&&Date.now()-t<300000)return true}
   return egUnlockDialog(g,o.pwdHash)}
 
 
@@ -34611,12 +34754,12 @@ async function egDeleteGroup(id,ownerId){
   const tabBtn=e.target.closest('[data-eg-tab]');if(tabBtn){tab=tabBtn.dataset.egTab;closeRoomPresence();render();if(tab==='all')egLoadStats();return}
   const join=e.target.closest('[data-eg-join]');if(join){const id=join.dataset.egJoin,g=groups.find(x=>x.id===id);if(!g)return;if(!memberships.includes(id)&&egIsFull(g)){egNotice('This group is already full. Try another group.');return}if(!memberships.includes(id)&&!(await egGate(g)))return;if(!memberships.includes(id)){const el=await egEligibility(g);if(!el.ok){egNotice(el.msg);return}}{const jm=egJoinMethod(g);if(!memberships.includes(id)){if(jm==='closed'){egNotice('This group is closed for new members.');return}if(jm==='approval'){egOpenJoinRequest(g);return}}}{const _o=egOv(id),_cp=Number(_o.capacity!==undefined?_o.capacity:g.capacity)||0;if(egIsCustom(id)&&_cp&&(g.members||0)>=_cp){egNotice('This group is already full. Try another group.');return}}if(!memberships.includes(id)){const result=await dbJoin(id);if(!result?.ok){if(/\bfull\b|capacity|limit/i.test(String(result?.error||''))){egNotice('This group is already full. Try another group.');return}egNotice('Could not save group membership to F2S server.\n\n'+(result?.error||'Unknown error'));return}memberships=[...new Set([...memberships,id])];g.members=(g.members||0)+1;save()}tab='mine';render();syncGroupCounts();return}
   const reqc=e.target.closest('[data-eg-reqs]');if(reqc){e.preventDefault();const rg=groups.find(x=>x.id===reqc.dataset.egReqs);if(rg)egRequestsSheet(rg,n=>{egPend[rg.id]=n;egRefreshCards()});return}
-  const leave=e.target.closest('[data-eg-leave]');if(leave){const id=leave.dataset.egLeave;if(!(await dbLeave(id))){egNotice('Could not remove membership from F2S server. Please try again.');return}memberships=memberships.filter(x=>x!==id);const g=groups.find(x=>x.id===id);if(g)g.members=Math.max(0,(g.members||1)-1);save();render();syncGroupCounts();return}
+  const leave=e.target.closest('[data-eg-leave]');if(leave){const id=leave.dataset.egLeave;if(!(await dbLeave(id))){egNotice('Could not remove membership from F2S server. Please try again.');return}memberships=memberships.filter(x=>x!==id);try{egUnlSet(id,'')}catch(_){}const g=groups.find(x=>x.id===id);if(g)g.members=Math.max(0,(g.members||1)-1);save();render();syncGroupCounts();return}
   const reqB=e.target.closest('[data-eg-request]');if(reqB){e.preventDefault();const rg=groups.find(x=>x.id===reqB.dataset.egRequest);if(!rg)return;if(!memberships.includes(rg.id)&&egIsFull(rg)){egNotice('This group is already full. Try another group.');return}if(!(await egGate(rg)))return;{const el=await egEligibility(rg);if(!el.ok){egNotice(el.msg);return}}if(egJoinMethod(rg)==='closed'){egNotice('This group is closed for new members.');return}egOpenJoinRequest(rg);return}
   const cancelB=e.target.closest('[data-eg-cancelreq]');if(cancelB){e.preventDefault();const cid2=cancelB.dataset.egCancelreq;if(!(await egDlg({title:'Withdraw join request',message:'Your request to join this group will be withdrawn.',okText:'Withdraw request',cancelText:'Keep request'})))return;try{const r=await window.f2sSupabase.rpc('f2s_group_cancel_join_request',{p_group_id:String(cid2)});if(r.error)throw r.error;delete egMyReqs[cid2];render();egToast('Join request cancelled')}catch(err){egNotice('Could not cancel request: '+(err&&err.message||err))}return}
   const chatB=e.target.closest('[data-eg-chat]');if(chatB){e.preventDefault();e.stopPropagation();const cid=chatB.dataset.egChat,cg=cid==='f2sians-default'?{id:'f2sians-default',name:'F2sians',category:'Default',goal:5,capacity:0,members:0,leader:'F2S Community',description:'Default F2S community',isDefault:true}:groups.find(x=>x.id===cid);if(cg&&await egEnter(cg)){renderRoom(cg);egSetTab('chat')}return}
   const open=e.target.closest('[data-eg-open]');if(open){const id=open.dataset.egOpen,g=id==='f2sians-default'?{id:'f2sians-default',name:'F2sians',category:'Default',goal:5,capacity:0,members:0,leader:'F2S Community',description:'Default F2S community',isDefault:true}:groups.find(x=>x.id===id);if(g&&await egEnter(g))renderRoom(g);return}
-  const cardEl=e.target.closest('[data-eg-card]');if(cardEl&&!e.target.closest('button,a,input,select,textarea')){const id=cardEl.dataset.egCard,g=id==='f2sians-default'?mine().find(x=>x.id===id):groups.find(x=>x.id===id);if(!g)return;if(tab!=='all'&&egJoined(g)){if(await egEnter(g))renderRoom(g);return}egInfoSheet(g);return}
+  const cardEl=e.target.closest('[data-eg-card]');if(cardEl&&!e.target.closest('button,a,input,select,textarea')){const id=cardEl.dataset.egCard,g=id==='f2sians-default'?mine().find(x=>x.id===id):groups.find(x=>x.id===id);if(!g)return;if(tab!=='all'&&egJoined(g)){if(await egEnter(g))renderRoom(g);return}if(!g.isDefault&&!egMember(g)&&egOv(g.id).pwdHash){if(!(await egGate(g)))return}egInfoSheet(g);return}
  });
  document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target&&e.target.matches&&e.target.matches('.eg-card[data-eg-card]')){e.preventDefault();e.target.click()}});
 
@@ -34755,7 +34898,7 @@ async function egDeleteGroup(id,ownerId){
     egNotice('Group could not be published to all members. No group was created.\n\n'+(published&&published.error||'Unknown database error'));
     return;
    }
-   const joined=await dbJoin(g.id);
+   const joined=await dbJoin(g.id);try{if(joined&&joined.ok)egOvSave(g.id,{creatorId:u.id})}catch(_){}
    if(!joined||!joined.ok){
     const rolledBack=await egDeleteGroup(g.id,u.id);
     groups=groups.filter(x=>x.id!==g.id);
@@ -34786,6 +34929,7 @@ async function egDeleteGroup(id,ownerId){
   try{await egPullSettings()}catch(_){}
   if(location.hash==='#/groups')show();
  })();
+ try{window.f2sSupabase&&window.f2sSupabase.auth.onAuthStateChange((ev,ss)=>{if(ss)setTimeout(()=>{try{egPullSettings()}catch(_){}},0)})}catch(_){}
  setInterval(async()=>{
   if(document.hidden)return;
   const now=Date.now();
@@ -36459,6 +36603,131 @@ body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-menu-popover:not([hidden
   open();
  },true);
  var tries=0,iv=setInterval(function(){if(addMore()||++tries>60)clearInterval(iv)},400);
+})();
+</script>
+
+<style id="f2s-monthly-t5-no-extra-border-v1">.f2s-monthly-t5-progress{border:0!important;background:none!important;box-shadow:none!important;padding-left:0!important;padding-right:0!important}.f2s-monthly-t5-progress>i{display:block!important}</style>
+<style id="f2s-group-lock-tag-v1">.eg-lock-tag{display:inline-flex;align-items:center;gap:3px;margin-left:4px;padding:1px 6px;border:1px solid rgba(130,200,155,.3);border-radius:99px;background:rgba(80,160,115,.12);color:#a9ceb3;font-size:8px;font-weight:800;letter-spacing:.06em}</style>
+<style id="f2s-habit-tickers-v1">
+.f2s-habit-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;min-width:0;box-sizing:border-box}
+.f2s-habit-tk{position:relative;display:flex;align-items:stretch;min-width:0;min-height:42px;box-sizing:border-box;border:1px solid rgba(91,139,108,.22);border-radius:11px;background:radial-gradient(160px 58px at 0% 50%,rgba(54,105,76,.10),transparent 74%),linear-gradient(112deg,#0b1510 0%,#08100c 52%,#060b08 100%);box-shadow:0 5px 14px rgba(0,0,0,.24),inset 0 1px 0 rgba(180,215,190,.025);color:#e1ebe4;overflow:hidden}
+.f2s-habit-main{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:6px;padding:5px 4px 5px 7px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.f2s-habit-main:active{background:rgba(70,130,92,.10)}
+.f2s-habit-ico{width:22px;height:22px;flex:0 0 22px;display:grid;place-items:center;border:1px solid rgba(102,151,116,.20);border-radius:7px;background:linear-gradient(145deg,rgba(76,127,91,.15),rgba(38,76,53,.07));color:#9fc5aa;font-size:12px;line-height:1}
+.f2s-habit-tk.done .f2s-habit-ico{background:rgba(104,185,139,.22);border-color:rgba(130,200,155,.45);color:#c9f0d6}
+.f2s-habit-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.f2s-habit-copy small{color:#789b83;font:700 6px/1 Inter,sans-serif;letter-spacing:.11em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f2s-habit-copy strong{color:#e1ebe4;font:650 10px/1.15 Inter,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f2s-habit-count{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:2px;color:#a9ceb3;font:750 11px/1 'JetBrains Mono',monospace;white-space:nowrap}
+.f2s-habit-count em{font:700 5.5px/1 Inter,sans-serif;font-style:normal;letter-spacing:.12em;color:#6f8f7a}
+.f2s-habit-edit{all:unset;box-sizing:border-box;flex:0 0 24px;display:grid;place-items:center;border-left:1px solid rgba(91,139,108,.14);color:#718c78;font-size:11px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.f2s-habit-edit:active{background:rgba(70,130,92,.14);color:#a9ceb3}
+.f2s-habit-tk.pulse{animation:f2sHabitPulse .45s ease}
+@keyframes f2sHabitPulse{0%{box-shadow:0 0 0 0 rgba(104,185,139,.45)}100%{box-shadow:0 0 0 8px rgba(104,185,139,0)}}
+.f2s-habit-modal{position:fixed;inset:0;z-index:100001;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.78);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.f2s-habit-modal.open{display:flex}
+.f2s-habit-dialog{width:min(100%,360px);padding:18px;border:1px solid rgba(91,139,108,.28);border-radius:17px;background:linear-gradient(145deg,#0e1a13,#060b08);box-shadow:0 24px 70px rgba(0,0,0,.55);color:#e1ebe4;font-family:Inter,sans-serif}
+.f2s-habit-dialog small.k{color:#789b83;font-size:8px;font-weight:800;letter-spacing:.15em}
+.f2s-habit-dialog h3{margin:5px 0 14px;font:600 20px Fraunces,Georgia,serif}
+.f2s-habit-dialog label{display:grid;gap:6px;margin:11px 0;color:#8fb09b;font-size:10px;font-weight:700;letter-spacing:.06em}
+.f2s-habit-dialog input{width:100%;box-sizing:border-box;min-height:42px;padding:10px 11px;border:1px solid rgba(91,139,108,.24);border-radius:10px;outline:none;background:#050906;color:#e8f1ea;font:500 13px Inter,sans-serif;color-scheme:dark}
+.f2s-habit-dialog input:focus{border-color:rgba(130,200,155,.6)}
+.f2s-habit-hint{margin:10px 0 0;color:#6f8f7a;font-size:9px;line-height:1.5}
+.f2s-habit-actions{display:flex;gap:7px;margin-top:16px}
+.f2s-habit-actions button{min-height:36px;padding:0 12px;border:1px solid rgba(255,255,255,.10);border-radius:9px;background:#111a14;color:#cfe0d3;font:700 10px Inter,sans-serif;cursor:pointer}
+.f2s-habit-actions .sv{margin-left:auto;border-color:rgba(130,200,155,.38);background:rgba(104,185,139,.14);color:#bfe8cd}
+.f2s-habit-actions .rs{border-color:rgba(184,93,82,.28);color:#d88c80}
+@media(max-width:360px){.f2s-habit-copy strong{font-size:9px}.f2s-habit-ico{display:none}}
+</style>
+<script id="f2s-habit-tickers-v1-js">
+(function(){
+  if(window.__f2sHabitTickers)return;window.__f2sHabitTickers=true;
+  var KEYS={good:'f2s_habit_good_v1',bad:'f2s_habit_bad_v1'};
+  var META={
+    good:{label:'DAILY GOOD HABIT',ico:'🌿',empty:'Set good habit',hint:'Tap once every day to add +1 day.'},
+    bad:{label:'AWAY FROM BAD HABIT',ico:'🛡️',empty:'Set bad habit',hint:'Tap once every day to confirm. If you miss a day, the count restarts from 0.'}
+  };
+  function today(){try{return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka'}).format(new Date())}catch(e){return new Date().toISOString().slice(0,10)}}
+  function prev(d){var p=d.split('-').map(Number),t=new Date(Date.UTC(p[0],p[1]-1,p[2]-1));return t.toISOString().slice(0,10)}
+  function load(k){var o=null;try{o=JSON.parse(localStorage.getItem(KEYS[k])||'null')}catch(e){}
+    o=o||{title:'',target:0,count:0,last:''};
+    if(k==='bad'&&o.last&&o.last!==today()&&o.last!==prev(today())&&o.count){o.count=0;o.last='';save(k,o)}
+    return o}
+  function save(k,o){try{localStorage.setItem(KEYS[k],JSON.stringify(o))}catch(e){}}
+  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+  function tk(k){
+    var o=load(k),m=META[k],done=o.last===today(),has=!!o.title;
+    var tgt=o.target>0?(o.count+'/'+o.target):String(o.count);
+    var label=has&&o.target>0&&o.count>=o.target?'TARGET COMPLETE ✓':m.label;
+    return '<div class="f2s-habit-tk'+(done?' done':'')+'" data-k="'+k+'">'+
+      '<button type="button" class="f2s-habit-main" data-act="tap" aria-label="'+m.label+'">'+
+      '<span class="f2s-habit-ico">'+(done?'✓':m.ico)+'</span>'+
+      '<span class="f2s-habit-copy"><small>'+label+'</small><strong>'+(has?esc(o.title):m.empty)+'</strong></span>'+
+      '<span class="f2s-habit-count">'+(has?tgt:'＋')+'<em>'+(has?'DAYS':'ADD')+'</em></span></button>'+
+      '<button type="button" class="f2s-habit-edit" data-act="edit" aria-label="Edit '+m.label+'">✎</button></div>';
+  }
+  function render(row){row.innerHTML=tk('good')+tk('bad')}
+  function mount(){
+    var stack=document.querySelector('#f2sChallengeShell .f2s-calendar-independent-stack');
+    if(!stack||stack.querySelector(':scope > .f2s-habit-row'))return;
+    var row=document.createElement('div');row.className='f2s-habit-row';render(row);
+    stack.insertBefore(row,stack.firstChild);
+  }
+  /* popup */
+  var modal,cur=null;
+  function buildModal(){
+    modal=document.createElement('div');modal.className='f2s-habit-modal';
+    modal.innerHTML='<div class="f2s-habit-dialog" role="dialog" aria-modal="true"><small class="k" id="f2sHbK"></small><h3 id="f2sHbH"></h3>'+
+      '<label>TITLE<input id="f2sHbT" type="text" maxlength="40" autocomplete="off"></label>'+
+      '<label>TARGET / CHALLENGE DAYS<input id="f2sHbD" type="number" inputmode="numeric" min="0" max="3650" placeholder="e.g. 30 (optional)"></label>'+
+      '<p class="f2s-habit-hint" id="f2sHbN"></p>'+
+      '<div class="f2s-habit-actions"><button type="button" class="rs" data-a="reset">Reset count</button><button type="button" data-a="cancel">Cancel</button><button type="button" class="sv" data-a="save">Save</button></div></div>';
+    document.body.appendChild(modal);
+    modal.addEventListener('click',function(e){
+      if(e.target===modal){close();return}
+      var b=e.target.closest('button[data-a]');if(!b)return;var a=b.dataset.a;
+      if(a==='cancel')close();
+      else if(a==='save'){
+        var o=load(cur);o.title=document.getElementById('f2sHbT').value.trim();
+        o.target=Math.max(0,Math.min(3650,parseInt(document.getElementById('f2sHbD').value,10)||0));
+        save(cur,o);close();refresh();
+      }else if(a==='reset'){
+        if(confirm('Count 0 theke restart korben?')){var o2=load(cur);o2.count=0;o2.last='';save(cur,o2);close();refresh()}
+      }
+    });
+    document.addEventListener('keydown',function(e){if(e.key==='Escape'&&modal.classList.contains('open'))close()});
+  }
+  function open(k){
+    if(!modal)buildModal();cur=k;var o=load(k),m=META[k];
+    document.getElementById('f2sHbK').textContent=m.label;
+    document.getElementById('f2sHbH').textContent=k==='good'?'Good habit':'Bad habit challenge';
+    document.getElementById('f2sHbT').value=o.title;
+    document.getElementById('f2sHbT').placeholder=k==='good'?'e.g. Quran after Fajr':'e.g. No social media binge';
+    document.getElementById('f2sHbD').value=o.target||'';
+    document.getElementById('f2sHbN').textContent=m.hint;
+    modal.classList.add('open');
+    setTimeout(function(){document.getElementById('f2sHbT').focus()},60);
+  }
+  function close(){if(modal)modal.classList.remove('open')}
+  function refresh(){var r=document.querySelector('.f2s-habit-row');if(r)render(r)}
+  document.addEventListener('click',function(e){
+    var b=e.target.closest&&e.target.closest('.f2s-habit-row button[data-act]');if(!b)return;
+    var box=b.closest('.f2s-habit-tk'),k=box.dataset.k,o=load(k);
+    if(b.dataset.act==='edit'||!o.title){open(k);return}
+    var label=box.querySelector('.f2s-habit-copy small');
+    if(o.last===today()){
+      if(label){label.textContent='ALREADY COUNTED TODAY ✓';setTimeout(refresh,1400)}
+      return;
+    }
+    o.count=(o.count||0)+1;o.last=today();save(k,o);refresh();
+    var nb=document.querySelector('.f2s-habit-tk[data-k="'+k+'"]');
+    if(nb){nb.classList.add('pulse');var l2=nb.querySelector('.f2s-habit-copy small');
+      if(l2&&k==='bad'){l2.textContent='ALHAMDULILLAH ✓';setTimeout(refresh,1600)}}
+  });
+  var pend=false;
+  function sched(){if(pend)return;pend=true;requestAnimationFrame(function(){pend=false;mount()})}
+  new MutationObserver(sched).observe(document.documentElement,{childList:true,subtree:true});
+  mount();
 })();
 </script>
 
