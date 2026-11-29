@@ -1,85 +1,72 @@
+/* F2S offline-first service worker. Bump VERSION on every deploy. */
+const VERSION = 'f2s-v3';
+const SHELL = VERSION + '-shell';
+const RUNTIME = VERSION + '-runtime';
+const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png'];
 
-const CACHE_NAME = "f2s-pwa-v5";
-const BASE_PATH = new URL("./", self.location.href);
+self.addEventListener('install', (e) => {
+  e.waitUntil(
+    caches.open(SHELL).then((c) =>
+      // one missing file must not break the whole install
+      Promise.all(CORE.map((u) => c.add(u).catch(() => null)))
+    )
+  );
+  self.skipWaiting();
+});
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    self.skipWaiting()
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
   );
 });
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    (async () => {
-      const keys = await caches.keys();
-
-      await Promise.all(
-        keys
-          .filter(
-            (key) =>
-              key.startsWith("f2s-pwa-") &&
-              key !== CACHE_NAME
-          )
-          .map((key) => caches.delete(key))
-      );
-
-      await self.clients.claim();
-    })()
-  );
+self.addEventListener('message', (e) => {
+  if (e.data === 'SKIP_WAITING') self.skipWaiting();
 });
 
-self.addEventListener("fetch", (event) => {
-  const request = event.request;
+function isLive(url) {
+  // Never cache live data / auth / realtime
+  return url.hostname.endsWith('.supabase.co') || url.hostname.endsWith('.supabase.in');
+}
 
-  if (request.method !== "GET") return;
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (isLive(url)) return;
+  if (url.protocol !== 'https:' && url.hostname !== 'localhost') return;
 
-  const url = new URL(request.url);
-
-  // Only handle requests from this F2S website.
-  if (url.origin !== self.location.origin) return;
-
-  if (!url.pathname.startsWith(BASE_PATH.pathname)) return;
-
-  // Never cache Supabase or external API requests.
-  if (
-    url.hostname.includes("supabase") ||
-    url.pathname.includes("/rest/") ||
-    url.pathname.includes("/auth/") ||
-    url.pathname.includes("/realtime/")
-  ) {
-    return;
-  }
-
-  // Network-first navigation with offline fallback.
-  if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request).catch(async () => {
-        const cached = await caches.match(
-          new URL("index.html", BASE_PATH).href
-        );
-
-        return cached || Response.error();
-      })
+  // Page navigations: network first (fresh deploys), fall back to cached app shell offline.
+  if (req.mode === 'navigate') {
+    e.respondWith(
+      fetch(req)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(SHELL).then((c) => c.put('./index.html', copy));
+          return res;
+        })
+        .catch(() =>
+          caches.match('./index.html').then((r) => r || caches.match('./'))
+        )
     );
-
     return;
   }
 
-  // Cache successful same-origin static GET responses.
-  event.respondWith(
-    (async () => {
-      const cached = await caches.match(request);
-
-      if (cached) return cached;
-
-      const response = await fetch(request);
-
-      if (response.ok && response.type === "basic") {
-        const cache = await caches.open(CACHE_NAME);
-        await cache.put(request, response.clone());
-      }
-
-      return response;
-    })()
+  // Everything else (React, Babel, Supabase JS, fonts, icons): cache first, refresh in background.
+  e.respondWith(
+    caches.match(req).then((cached) => {
+      const refresh = fetch(req)
+        .then((res) => {
+          if (res && (res.ok || res.type === 'opaque')) {
+            const copy = res.clone();
+            caches.open(RUNTIME).then((c) => c.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => cached);
+      return cached || refresh;
+    })
   );
 });
