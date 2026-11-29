@@ -1,7 +1,7 @@
 /* F2S offline-first service worker. Bump VERSION on every deploy. */
-const VERSION = 'f2s-v6';
+const VERSION = 'f2s-v7';
 const SHELL = VERSION + '-shell';
-const RUNTIME = VERSION + '-runtime';
+const RUNTIME = 'f2s-runtime'; // not versioned: CDN libraries survive deploys, so offline never loses React/Babel/Supabase
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png'];
 // Third-party files the app needs offline (pre-cached on install)
 const CDN = [
@@ -19,8 +19,7 @@ self.addEventListener('install', (e) => {
       ),
       caches.open(RUNTIME).then((c) =>
         Promise.all(CDN.map((u) =>
-          fetch(u, { mode: 'no-cors' })
-            .then((r) => c.put(u, r))
+          c.match(u).then((hit) => hit || fetch(u, { mode: 'no-cors' }).then((r) => c.put(u, r)))
             .catch(() => null)
         ))
       ),
@@ -32,7 +31,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => !k.startsWith(VERSION) && k !== RUNTIME).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -85,9 +84,10 @@ self.addEventListener('fetch', (e) => {
     caches.match(req).then((cached) => {
       const refresh = fetch(req)
         .then((res) => {
-          if (res && (res.ok || res.type === 'opaque')) {
+          // 206 (range) responses cannot be cached
+          if (res && (res.status === 200 || res.type === 'opaque')) {
             const copy = res.clone();
-            caches.open(RUNTIME).then((c) => c.put(req, copy));
+            caches.open(RUNTIME).then((c) => c.put(req, copy)).catch(() => null);
           }
           return res;
         })
