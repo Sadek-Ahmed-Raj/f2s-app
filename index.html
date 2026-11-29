@@ -8,6 +8,404 @@
 <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://cqbxtjfwitbnwlnwxnrw.supabase.co" crossorigin>
+<script id="f2s-net-core">
+/* F2S Online / Offline mode.
+   - No internet on open -> "No internet connection" sheet: Continue offline or Try again.
+   - Offline mode keeps you signed in (no login page), blocks all server calls, study is saved on this device.
+   - Can be switched on even with internet (Study Settings > Offline mode). Return to online mode syncs the study timer + all data. */
+(function(){
+ if(window.f2sNet)return;
+ var KEY='f2s_net_mode_local',RESYNC='f2s_net_mode_resync',SINCE='f2s_net_mode_since',BASE='f2s_net_mode_base',HOST='cqbxtjfwitbnwlnwxnrw.supabase.co',AUTH_KEY='sb-cqbxtjfwitbnwlnwxnrw-auth-token';
+ var N=window.f2sNet={offline:false};
+ try{N.offline=localStorage.getItem(KEY)==='1'}catch(e){}
+ try{document.documentElement.classList.toggle('f2s-offline',!!N.offline)}catch(e){}
+ var _fetch=window.fetch?window.fetch.bind(window):null,_WS=window.WebSocket;
+ function isHost(u){try{return String((u&&u.url)||u||'').indexOf(HOST)>-1}catch(e){return false}}
+ /* Offline mode: every server request fails instantly (so nothing hangs, nothing logs you out). Installed before the Supabase client is created. */
+ if(_fetch)window.fetch=function(i,o){if(N.offline&&isHost(i))return Promise.reject(new TypeError('Failed to fetch'));return _fetch(i,o)};
+ if(_WS){var W=function(url,p){if(N.offline&&isHost(url))url='wss://f2s-offline.invalid/';return p===undefined?new _WS(url):new _WS(url,p)};W.prototype=_WS.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(function(k){W[k]=_WS[k]});window.WebSocket=W}
+ function cachedSession(){try{var raw=localStorage.getItem(AUTH_KEY);if(!raw)return null;var s=JSON.parse(raw);if(s&&s.currentSession)s=s.currentSession;return(s&&s.user&&s.access_token)?s:null}catch(e){return null}}
+ function netErr(e){return !!e&&(e.status===0||/fetch|network|load failed|timeout|retryable/i.test(String((e.name||'')+' '+(e.message||e))))}
+ N.hasCachedSession=function(){return !!cachedSession()};
+ N.managed=N.hasCachedSession;
+ /* Real connectivity check (bypasses the offline-mode block). */
+ N.probe=function(ms){return new Promise(function(res){
+  if(!navigator.onLine||!_fetch)return res(false);
+  var done=false,t=setTimeout(function(){if(!done){done=true;res(false)}},ms||5000);
+  try{_fetch('https://'+HOST+'/auth/v1/health?_='+Date.now(),{method:'GET',mode:'no-cors',cache:'no-store'}).then(function(){if(!done){done=true;clearTimeout(t);res(true)}},function(){if(!done){done=true;clearTimeout(t);res(false)}})}catch(e){clearTimeout(t);res(false)}
+ })};
+ /* Keep the signed-in session when the server cannot be reached, so the login page never appears offline. */
+ N.attach=function(client){
+  var a=client&&client.auth;if(!a||a.__f2sNet)return;a.__f2sNet=true;
+  var og=a.getSession.bind(a),ou=a.getUser.bind(a);
+  a.getSession=function(){
+   if(N.offline){var c0=cachedSession();if(c0)return Promise.resolve({data:{session:c0},error:null})}
+   return Promise.resolve().then(function(){return og()}).then(function(r){
+    if(r&&r.data&&r.data.session)return r;
+    var c=cachedSession();if(c&&(!navigator.onLine||N.offline||netErr(r&&r.error)))return{data:{session:c},error:null};
+    return r;
+   },function(err){var c=cachedSession();if(c&&(!navigator.onLine||netErr(err)))return{data:{session:c},error:null};throw err});
+  };
+  a.getUser=function(jwt){
+   if(!jwt&&N.offline){var c0=cachedSession();if(c0)return Promise.resolve({data:{user:c0.user},error:null})}
+   return Promise.resolve().then(function(){return ou(jwt)}).then(function(r){
+    if(r&&r.data&&r.data.user)return r;
+    if(!jwt){var c=cachedSession();if(c&&(!navigator.onLine||N.offline||netErr(r&&r.error)))return{data:{user:c.user},error:null}}
+    return r;
+   },function(err){if(!jwt){var c=cachedSession();if(c&&(!navigator.onLine||netErr(err)))return{data:{user:c.user},error:null}}throw err});
+  };
+  applyClient();
+ };
+ function applyClient(){
+  var c=window.f2sSupabase;if(!c)return;
+  try{
+   if(N.offline){if(c.auth.stopAutoRefresh)c.auth.stopAutoRefresh();if(c.realtime&&c.realtime.disconnect)c.realtime.disconnect()}
+   else{if(c.auth.startAutoRefresh)c.auth.startAutoRefresh();if(c.realtime&&c.getChannels&&c.getChannels().length&&c.realtime.connect)c.realtime.connect()}
+  }catch(e){}
+ }
+
+ /* ---------- helpers ---------- */
+ function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}return null}
+ function dayKey(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+ function studyNow(){try{var f=window.__f2sTodayStudyTotal;if(typeof f==='function')return Math.max(0,Math.floor(Number(f())||0));var g=window.__f2sGetStudyDayData&&window.__f2sGetStudyDayData(dayKey());return Math.max(0,Math.floor(Number(g&&g.studySeconds)||0))}catch(e){return 0}}
+ function dayKeyOf(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+ function dayTotal(k){try{if(k===dayKey())return studyNow();var g=window.__f2sGetStudyDayData&&window.__f2sGetStudyDayData(k);return Math.max(0,Math.floor(Number(g&&g.studySeconds)||0))}catch(e){return 0}}
+ function hms(s){s=Math.max(0,Math.floor(s));return ('0'+Math.floor(s/3600)).slice(-2)+':'+('0'+Math.floor(s%3600/60)).slice(-2)+':'+('0'+(s%60)).slice(-2)}
+ function clockAt(ms){try{return new Date(ms).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}catch(e){return ''}}
+ function p2(n){return ('0'+n).slice(-2)}
+ function hm(s){s=Math.max(0,Math.floor(s));var h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?h+'h '+p2(m)+'m':m+'m'}
+ function ago(ms){var m=Math.floor(ms/60000);if(m<1)return 'Just now';if(m<60)return m+' min';var h=Math.floor(m/60);return h+' h'+(m%60?' '+(m%60)+' min':'')}
+ /* study seconds recorded since offline mode was switched on (same day only) */
+ N.studiedOffline=function(){try{
+  var b=JSON.parse(ls(BASE)||'null');if(!b)return 0;
+  var td=dayKey();
+  if(b.day===td)return Math.max(0,studyNow()-(+b.sec||0));
+  /* offline mode crossed midnight: rest of the start day + whole days in between + today so far */
+  var tot=Math.max(0,dayTotal(b.day)-(+b.sec||0)),d=new Date(b.day+'T12:00:00'),n=0;
+  for(d.setDate(d.getDate()+1);n<31;d.setDate(d.getDate()+1),n++){var k=dayKeyOf(d);if(k>=td)break;tot+=dayTotal(k)}
+  return tot+studyNow();
+ }catch(e){return 0}};
+ N.since=function(){return +ls(SINCE)||0};
+
+ var busy=false,phase='',failMsg='',pulseT=0,bar=null,tt=0,shown=false,fromBoot=false,ov=null,ovKind='',ovRes=null;
+
+ N.setOffline=function(v){
+  v=!!v;if(v===N.offline)return;N.offline=v;try{document.documentElement.classList.toggle('f2s-offline',v)}catch(e){}
+  if(v){ls(KEY,'1');ls(SINCE,String(Date.now()));ls(BASE,JSON.stringify({day:dayKey(),sec:studyNow()}))}
+  else{ls(KEY,null);ls(SINCE,null);ls(BASE,null)}
+  phase='';applyClient();renderBar();renderSheet();refreshRows();
+  try{window.dispatchEvent(new CustomEvent('f2s:net-mode',{detail:{offline:v}}))}catch(e){}
+ };
+ function safe(p){return Promise.resolve(p).then(function(v){return v},function(){return false})}
+ function wait(ms){return new Promise(function(r){setTimeout(r,ms)})}
+ /* The access token may have expired while offline: refresh it before any server call. */
+ function refreshAuth(){
+  var c=window.f2sSupabase;if(!c||!c.auth)return Promise.resolve();
+  return safe(c.auth.getSession()).then(function(r){
+   var se=r&&r.data&&r.data.session;
+   if(se&&se.expires_at&&se.expires_at*1000-Date.now()<180000&&c.auth.refreshSession)return safe(c.auth.refreshSession());
+  });
+ }
+ /* One full sync pass: cloud data + study timer, then verify the server really holds everything studied on this device. */
+ function syncPastDays(){
+  var from=ls(RESYNC)||'';
+  if(!/^\d{4}-\d\d-\d\d$/.test(from)||!window.__f2sServerImportDay)return Promise.resolve(true);
+  var td=dayKey(),d=new Date(from+'T12:00:00'),days=[],n=0;
+  for(;n<31;d.setDate(d.getDate()+1),n++){var k=dayKeyOf(d);if(k>=td)break;days.push(k)}
+  var i=0,ok=true;
+  function next(){if(i>=days.length)return Promise.resolve(ok);var k=days[i++];return safe(window.__f2sServerImportDay(k,dayTotal(k))).then(function(r){if(!r)ok=false;return next()})}
+  return next();
+ }
+ function syncOnce(){
+  var p1=window.__f2sCloudResync?window.__f2sCloudResync():true;
+  var p2s=window.__f2sServerSyncNow?window.__f2sServerSyncNow():true;
+  return Promise.all([safe(p1),safe(p2s)]).then(function(r){
+   if(!(r[0]&&r[1]))return false;
+   return syncPastDays().then(function(pd){return pd&&safe(window.__f2sServerVerify?window.__f2sServerVerify():true)});
+  });
+ }
+ function syncAll(n){return syncOnce().then(function(ok){if(ok||n>=2)return ok;return wait(1400*(n+1)).then(function(){return syncAll(n+1)})})}
+ function repaint(){
+  try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(e){}
+  try{window.dispatchEvent(new Event('online'))}catch(e){}
+  try{window.dispatchEvent(new CustomEvent('f2s:refresh-live'))}catch(e){}
+ }
+ var bgT=0,bgN=0;
+ /* Sync did not finish: keep retrying quietly in the background until the server confirms. */
+ function bgRetry(){
+  clearTimeout(bgT);if(N.offline||bgN>=8)return;
+  bgT=setTimeout(function(){bgN++;refreshAuth().then(syncOnce).then(function(ok){if(ok){bgN=0;ls(RESYNC,null);repaint();toast('All synced \u00B7 today '+hms(studyNow()),'ok')}else bgRetry()})},bgN<3?4000:15000);
+ }
+ N.goOnline=function(){
+  if(busy)return Promise.resolve(false);
+  busy=true;phase='';renderBar();renderSheet();
+  return N.probe(6000).then(function(ok){
+   if(!ok){busy=false;phase='fail';failMsg='No internet connection yet';renderBar();renderSheet();toast('Still no internet connection','warn');clearTimeout(pulseT);pulseT=setTimeout(function(){phase='';renderBar();renderSheet()},5000);return false}
+   var studied=N.studiedOffline(),offDay='';
+   try{var bb=JSON.parse(ls(BASE)||'null');offDay=(bb&&bb.day)||''}catch(e){}
+   var prevFlag=ls(RESYNC)||'';
+   N.setOffline(false);ls(RESYNC,(/^\d{4}-/.test(prevFlag)&&(!offDay||prevFlag<offDay))?prevFlag:(offDay||'1'));toast('Back online \u00B7 syncing your study\u2026','ok');
+   return refreshAuth().then(function(){return syncAll(0)}).then(function(saved){
+    if(saved)ls(RESYNC,null);
+    busy=false;phase=saved?'done':'partial';renderBar();renderSheet();refreshRows();
+    clearTimeout(pulseT);pulseT=setTimeout(function(){if(phase==='done'||phase==='partial'){phase='';renderSheet()}},3500);
+    repaint();
+    toast(saved?('All synced \u00B7 today '+hms(studyNow())+(studied>=1?' \u00B7 '+hms(studied)+' offline study saved':'')):'Back online \u00B7 finishing sync in the background',saved?'ok':'warn');
+    if(!saved)bgRetry();
+    return true;
+   });
+  });
+ };
+
+ /* ---------- icons ---------- */
+ function svg(p,w){return '<svg viewBox="0 0 24 24" width="'+(w||22)+'" height="'+(w||22)+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+p+'</svg>'}
+ var I={
+  wifi:svg('<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/>'),
+  off:svg('<path d="M1 1l22 22"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.58 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/>'),
+  sync:svg('<path d="M21 12a9 9 0 0 0-15.5-6.2L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.2L21 16"/><path d="M21 21v-5h-5"/>'),
+  timer:svg('<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 2.5h5"/>'),
+  phone:svg('<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/>'),
+  users:svg('<path d="M16.5 20.5v-1.7a3.8 3.8 0 0 0-3.8-3.8H7.3a3.8 3.8 0 0 0-3.8 3.8v1.7"/><circle cx="10" cy="7.5" r="3.5"/><path d="M20.5 20.5v-1.7a3.8 3.8 0 0 0-2.9-3.7M15.6 4.1a3.5 3.5 0 0 1 0 6.8"/>'),
+  check:svg('<path d="M20 6.5 9.5 17 4 11.5"/>'),
+  clock:svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>')
+ };
+ N.icons=I;
+
+ /* ---------- styles ---------- */
+ var css=[
+ '#f2sNetBar,#f2sNetDlg,#f2sNetToast,.f2sNetRowIco,.f2sNetPill{--ng:#2f9d7f;--nt:#4fd1b0;--na:#e8bd68;--nr:#e5806f;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}',
+ /* bottom status card */
+ '#f2sNetBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 92px);z-index:99990;width:min(560px,calc(100% - 24px));box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:10px 10px 10px 11px;border-radius:20px;background:rgba(13,21,17,.96);border:1px solid rgba(232,189,104,.34);box-shadow:0 16px 40px rgba(0,0,0,.55),inset 0 1px rgba(255,255,255,.045);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);color:#eef4f0;opacity:0;visibility:hidden;transform:translate(-50%,22px);transition:opacity .22s,transform .22s,visibility 0s .22s,border-color .25s}',
+ '#f2sNetBar.show{opacity:1;visibility:visible;transform:translate(-50%,0);transition:opacity .22s,transform .22s,visibility 0s,border-color .25s}',
+ '#f2sNetBar .ni,#f2sNetDlg .ni{width:42px;height:42px;flex:none;border-radius:14px;display:grid;place-items:center;background:rgba(232,189,104,.13);color:var(--na);position:relative}',
+ '#f2sNetBar .nt{flex:1;min-width:0;text-align:left;background:none;border:0;padding:2px 0;margin:0;color:inherit;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+ '#f2sNetBar .nt b{display:block;font-size:14.5px;line-height:1.25;font-weight:650;letter-spacing:.005em}',
+ '#f2sNetBar .nt small{display:block;margin-top:2px;font-size:11.5px;line-height:1.3;font-weight:500;color:#a8b8ae;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+ '#f2sNetBar .na{flex:none;height:40px;min-width:96px;padding:0 16px;border:0;border-radius:13px;background:var(--ng);color:#03130d;font:700 13px Inter,system-ui,sans-serif;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;-webkit-tap-highlight-color:transparent;transition:transform .12s,opacity .2s}',
+ '#f2sNetBar .na:active{transform:scale(.96)}#f2sNetBar .na[disabled]{opacity:.7}',
+ '#f2sNetBar.ready{border-color:rgba(79,209,176,.45)}#f2sNetBar.ready .ni{background:rgba(79,209,176,.14);color:var(--nt)}',
+ '#f2sNetBar.busy{border-color:rgba(79,209,176,.45)}#f2sNetBar.busy .ni{background:rgba(79,209,176,.14);color:var(--nt)}#f2sNetBar.busy .ni svg{animation:f2sNetSpin .9s linear infinite}',
+ '#f2sNetBar.fail{border-color:rgba(229,128,111,.5)}#f2sNetBar.fail .ni{background:rgba(229,128,111,.14);color:var(--nr)}',
+ '#f2sNetBar.pulse .ni:after{content:"";position:absolute;inset:-1px;border-radius:14px;border:2px solid var(--nt);animation:f2sNetPulse 1.4s ease-out 3}',
+ 'html.f2s-offline #f2sInlineDefaultRoom{display:none!important}',
+  '@keyframes f2sNetSpin{to{transform:rotate(360deg)}}@keyframes f2sNetPulse{from{opacity:.9;transform:scale(1)}to{opacity:0;transform:scale(1.35)}}',
+ '@media(min-width:1000px){#f2sNetBar{bottom:22px}}',
+ /* sheet */
+ '#f2sNetDlg{position:fixed;inset:0;z-index:2147483200;display:flex;align-items:flex-end;justify-content:center;background:rgba(2,6,4,.66);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;transition:opacity .2s;color:#e6efe9}',
+ '#f2sNetDlg.on{opacity:1}',
+ '#f2sNetDlg .ns-sh{width:min(100%,460px);box-sizing:border-box;max-height:92vh;overflow:auto;padding:10px 18px calc(18px + env(safe-area-inset-bottom,0px));border-radius:26px 26px 0 0;background:linear-gradient(180deg,#111d17,#09110d);border:1px solid #20352a;border-bottom:0;box-shadow:0 -18px 60px rgba(0,0,0,.55);transform:translateY(26px);transition:transform .26s cubic-bezier(.2,.8,.2,1)}',
+ '#f2sNetDlg.on .ns-sh{transform:none}',
+ '@media(min-width:620px){#f2sNetDlg{align-items:center}#f2sNetDlg .ns-sh{border-radius:26px;border-bottom:1px solid #20352a}}',
+ '#f2sNetDlg .ns-grab{width:38px;height:4px;border-radius:9px;background:#2d4437;margin:2px auto 16px}',
+ '#f2sNetDlg .ns-hero{display:flex;gap:14px;align-items:center}#f2sNetDlg .ns-hero .ni{width:52px;height:52px;border-radius:17px}',
+ '#f2sNetDlg h3{margin:0;font:700 19px/1.25 Inter,system-ui,sans-serif;letter-spacing:-.01em;color:#f2f7f4}',
+ '#f2sNetDlg .ns-hero p{margin:4px 0 0;font:500 13px/1.45 Inter,system-ui,sans-serif;color:#9db0a5}',
+ '#f2sNetDlg .ni.ok{background:rgba(79,209,176,.14);color:var(--nt)}#f2sNetDlg .ni.bad{background:rgba(229,128,111,.14);color:var(--nr)}',
+ '#f2sNetDlg .ns-msg{min-height:0;margin:12px 0 0;padding:0;font:600 12.5px/1.4 Inter,system-ui,sans-serif;color:var(--na)}#f2sNetDlg .ns-msg:empty{display:none}',
+ '#f2sNetDlg .ns-list{margin:16px 0 4px;display:flex;flex-direction:column;gap:8px}',
+ '#f2sNetDlg .ns-row{display:flex;gap:12px;align-items:center;padding:11px 12px;border-radius:15px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.05)}',
+ '#f2sNetDlg .ns-row .ri{width:34px;height:34px;flex:none;border-radius:11px;display:grid;place-items:center;background:rgba(79,209,176,.1);color:var(--nt)}#f2sNetDlg .ns-row .ri svg{width:18px;height:18px}',
+ '#f2sNetDlg .ns-row b{display:block;font:650 13.5px/1.3 Inter,system-ui,sans-serif;color:#e9f1ec}#f2sNetDlg .ns-row small{display:block;margin-top:1px;font:500 12px/1.4 Inter,system-ui,sans-serif;color:#8fa398}',
+ '#f2sNetDlg .ns-kv{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;border-radius:15px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.05);font:500 13px Inter,system-ui,sans-serif;color:#a8b8ae}',
+ '#f2sNetDlg .ns-kv strong{font:650 13px Inter,system-ui,sans-serif;color:#eaf2ed;display:inline-flex;align-items:center;gap:7px}',
+ '#f2sNetDlg .ns-dot{width:8px;height:8px;border-radius:50%;background:var(--na)}#f2sNetDlg .ns-dot.ok{background:var(--nt);box-shadow:0 0 0 3px rgba(79,209,176,.18)}',
+ '#f2sNetDlg .ns-act{display:flex;flex-direction:column;gap:6px;margin-top:16px}',
+ '#f2sNetDlg .ns-btn{height:50px;border-radius:15px;border:0;font:700 14.5px Inter,system-ui,sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;-webkit-tap-highlight-color:transparent;transition:transform .12s,opacity .2s}',
+ '#f2sNetDlg .ns-btn:active{transform:scale(.985)}#f2sNetDlg .ns-btn[disabled]{opacity:.65}',
+ '#f2sNetDlg .ns-btn.pri{background:var(--ng);color:#03130d}#f2sNetDlg .ns-btn.warm{background:#e8bd68;color:#1c1405}',
+ '#f2sNetDlg .ns-btn.sec{height:44px;background:transparent;color:#a8c0b3;font-weight:600}',
+ '#f2sNetDlg .ns-btn svg{width:18px;height:18px}#f2sNetDlg .ns-btn.spin svg{animation:f2sNetSpin .9s linear infinite}',
+ /* toast */
+ '#f2sNetToast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 96px);transform:translate(-50%,16px);opacity:0;z-index:2147483100;max-width:calc(100% - 28px);box-sizing:border-box;display:flex;align-items:center;gap:9px;padding:11px 15px 11px 12px;border-radius:14px;background:rgba(13,21,17,.97);border:1px solid rgba(79,209,176,.4);color:#e2f4ec;font:600 12.5px/1.35 Inter,system-ui,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,.5);transition:opacity .2s,transform .2s;pointer-events:none}',
+ '#f2sNetToast:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--nt);flex:none}#f2sNetToast.warn{border-color:rgba(232,189,104,.45);color:#f6e6c2}#f2sNetToast.warn:before{background:var(--na)}',
+ '#f2sNetToast.show{opacity:1;transform:translate(-50%,0)}#f2sNetBar.show~#f2sNetToast{bottom:calc(env(safe-area-inset-bottom,0px) + 164px)}',
+ '@media(min-width:1000px){#f2sNetToast{bottom:96px}#f2sNetBar.show~#f2sNetToast{bottom:96px}}',
+ /* Study Settings row */
+ '.f2sNetRowIco{display:inline-grid;place-items:center;width:100%;height:100%;color:#4fd1b0}.f2sNetRowIco.off{color:#e8bd68}.f2sNetRowIco svg{width:21px;height:21px}',
+ '.f2sNetPill{display:inline-block;vertical-align:1px;margin-left:7px;padding:2px 7px;border-radius:99px;font:700 9.5px/1.3 Inter,system-ui,sans-serif;font-style:normal;letter-spacing:.07em;background:rgba(255,255,255,.07);color:#9db0a5}.f2sNetPill.on{background:rgba(232,189,104,.16);color:#e8bd68}',
+ '@media(prefers-reduced-motion:reduce){#f2sNetBar,#f2sNetDlg,#f2sNetDlg .ns-sh,#f2sNetToast{transition:none}#f2sNetBar.busy .ni svg,#f2sNetDlg .ns-btn.spin svg,#f2sNetBar.pulse .ni:after{animation:none}}'
+ ].join('\n');
+
+ function el(tag,id,cls){var e=document.createElement(tag);if(id)e.id=id;if(cls)e.className=cls;return e}
+ function toast(m,tone){if(!document.body)return;var t=document.getElementById('f2sNetToast');if(!t){t=el('div','f2sNetToast');t.setAttribute('role','status');t.setAttribute('aria-live','polite');document.body.appendChild(t)}t.textContent=m;t.className=(tone==='warn'?'warn ':'')+'show';clearTimeout(tt);tt=setTimeout(function(){t.classList.remove('show')},3600)}
+ N.toast=toast;
+
+ /* ---------- bottom card (offline mode on, or syncing) ---------- */
+ function barState(){
+  var st=N.studiedOffline(),extra=st>=1?' \u00B7 '+hms(st)+' studied':'';
+  if(busy)return{c:'busy',icon:I.sync,t:'Returning to online mode',s:'Syncing your study\u2026',b:'Syncing',dis:true};
+  if(phase==='fail')return{c:'fail',icon:I.off,t:'Couldn\u2019t return online',s:failMsg||'Check your connection and try again',b:'Try again'};
+  if(navigator.onLine)return{c:'ready',icon:I.wifi,t:'Offline mode',s:'Internet available \u00B7 ready to sync'+extra,b:'Go online'};
+  return{c:'off',icon:I.off,t:'Offline mode',s:'No internet \u00B7 saved on this device'+extra,b:'Go online'};
+ }
+ function renderBar(){
+  if(!document.body)return;
+  if(!bar){
+   bar=el('div','f2sNetBar');bar.setAttribute('role','status');bar.setAttribute('aria-live','polite');
+   bar.addEventListener('click',function(e){
+    if(e.target.closest('.na')){N.goOnline();return}
+    if(e.target.closest('.nt')||e.target.closest('.ni')){openStatus()}
+   });
+   document.body.appendChild(bar);
+  }
+  var show=!!N.offline||busy,s=barState(),keepPulse=bar.classList.contains('pulse');
+  bar.className=(show?'show ':'')+s.c+(keepPulse?' pulse':'');
+  bar.innerHTML='<span class="ni">'+s.icon+'</span><button type="button" class="nt" aria-label="Offline mode details"><b>'+s.t+'</b><small>'+s.s+'</small></button><button type="button" class="na"'+(s.dis?' disabled':'')+'>'+s.b+'</button>';
+ }
+
+ /* ---------- sheet (confirm / details / network error) ---------- */
+ function hero(tone,icon,title,sub){return '<div class="ns-hero"><span class="ni '+tone+'">'+icon+'</span><div><h3>'+title+'</h3><p>'+sub+'</p></div></div>'}
+ function row(icon,t,s){return '<div class="ns-row"><span class="ri">'+icon+'</span><div><b>'+t+'</b><small>'+s+'</small></div></div>'}
+ function kv(k,v,dot,id){return '<div class="ns-kv"><span>'+k+'</span><strong'+(id?' data-live="'+id+'"':'')+'>'+(dot?'<i class="ns-dot '+dot+'"></i>':'')+v+'</strong></div>'}
+ function closeOv(res){
+  if(!ov)return;var o=ov,r=ovRes;ov=null;ovKind='';ovRes=null;shown=false;
+  o.classList.remove('on');setTimeout(function(){if(o.parentNode)o.parentNode.removeChild(o)},220);
+  if(r)r(res);
+ }
+ function openOv(kind,html){
+  if(ov){ov.parentNode&&ov.parentNode.removeChild(ov);ov=null}
+  ovKind=kind;ov=el('div','f2sNetDlg');ov.setAttribute('role','alertdialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label','Offline mode');
+  ov.innerHTML='<div class="ns-sh"><div class="ns-grab"></div><div class="ns-body">'+html+'</div></div>';
+  ov.addEventListener('click',function(e){
+   var b=e.target.closest&&e.target.closest('[data-a]');
+   if(b){onAct(b.getAttribute('data-a'),b);return}
+   if(e.target===ov&&(ovKind==='ask'||ovKind==='status'))closeOv(false);
+  });
+  document.body.appendChild(ov);
+  requestAnimationFrame(function(){requestAnimationFrame(function(){ov&&ov.classList.add('on')})});
+  var f=ov.querySelector('.ns-btn.pri,.ns-btn.warm');if(f)setTimeout(function(){try{f.focus({preventScroll:true})}catch(e){}},260);
+ }
+ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&ov&&(ovKind==='ask'||ovKind==='status')){e.stopPropagation();closeOv(false)}},true);
+
+ function statusHtml(){
+  var online=navigator.onLine,since=N.since(),st=N.studiedOffline(),h,rows,btn;
+  if(phase==='done')return hero('ok',I.check,'You\u2019re back online','All your study time and data are synced.')+'<div class="ns-act"><button type="button" class="ns-btn pri" data-a="stay">Done</button></div>';
+  if(phase==='partial')return hero('ok',I.sync,'You\u2019re back online','Your study time is saved. Finishing the sync in the background.')+'<div class="ns-act"><button type="button" class="ns-btn pri" data-a="stay">Done</button></div>';
+  if(busy)h=hero('ok',I.sync,'Returning to online mode','Syncing your study time and data\u2026');
+  else if(phase==='fail')h=hero('bad',I.off,'Couldn\u2019t return online',failMsg||'Check your connection and try again.');
+  else if(online)h=hero('ok',I.wifi,'Internet is available','Return to online mode to sync your study.');
+  else h=hero('',I.off,'You\u2019re in offline mode','Study is saved on this device and syncs when you\u2019re back.');
+  rows='<div class="ns-list">'+kv('Connection',online?'Connected':'No internet',online?'ok':'')+(since?kv('Offline since',clockAt(since))+kv('Offline for',ago(Date.now()-since),'','since'):'')+kv('Studied offline',hms(st),'','st')+'</div>';
+  btn='<div class="ns-act"><button type="button" class="ns-btn pri'+(busy?' spin':'')+'" data-a="go"'+(busy?' disabled':'')+'>'+(busy?I.sync+'Syncing\u2026':I.wifi+(phase==='fail'?'Try again':'Return to online mode'))+'</button><button type="button" class="ns-btn sec" data-a="stay">'+(busy?'Close':'Stay offline')+'</button></div>';
+  return h+rows+btn;
+ }
+ function renderSheet(){if(ovKind==='status'&&ov){var b=ov.querySelector('.ns-body');if(b)b.innerHTML=statusHtml()}}
+ function openStatus(){if(!document.body)return;openOv('status',statusHtml())}
+ N.showStatus=openStatus;
+
+ function askOffline(){
+  return new Promise(function(res){
+   if(!document.body){res(true);return}
+   openOv('ask',hero('',I.off,'Switch to offline mode?','Study without internet \u2014 nothing is lost.')+
+    '<div class="ns-list">'+row(I.timer,'Timer keeps running','Start, pause and finish exactly as usual.')+row(I.phone,'Saved on this device','Sessions, tasks and check-ins stay on your phone.')+row(I.sync,'Syncs when you return','Your total updates everywhere once you go back online.')+row(I.users,'Live features pause','Group rooms, leaderboards and live status need internet.')+'</div>'+
+    '<div class="ns-act"><button type="button" class="ns-btn warm" data-a="yes">Switch to offline mode</button><button type="button" class="ns-btn sec" data-a="no">Cancel</button></div>');
+   ovRes=res;
+  });
+ }
+ N.askOffline=askOffline;
+
+ function showDlg(boot){
+  if(shown||N.offline||!document.body)return;shown=true;fromBoot=!!boot;
+  openOv('neterr',hero('bad',I.off,'No internet connection','You can keep studying offline. Everything is saved on this device and syncs when you\u2019re back online.')+
+   '<div class="ns-msg" id="f2sNetM" role="status"></div>'+
+   '<div class="ns-act"><button type="button" class="ns-btn pri" data-a="off">Continue in offline mode</button><button type="button" class="ns-btn sec" id="f2sNetRetry" data-a="retry">Try again</button></div>');
+  shown=true;
+ }
+ N.showDialog=showDlg;
+
+ function onAct(a,btn){
+  if(ovKind==='ask'){closeOv(a==='yes');return}
+  if(ovKind==='status'){
+   if(a==='stay'){closeOv(false);return}
+   if(a==='go'){N.goOnline().then(function(ok){if(ok)setTimeout(function(){if(ovKind==='status')closeOv(true)},1600)})}
+   return;
+  }
+  if(ovKind==='neterr'){
+   if(a==='off'){closeOv(false);N.setOffline(true);toast('Offline mode on \u00B7 study is saved on this device','warn');goStudyPage();return}
+   if(a==='retry'){
+    var m=ov.querySelector('#f2sNetM'),rb=btn;
+    rb.disabled=true;rb.textContent='Checking\u2026';if(m)m.textContent='';
+    N.probe(6000).then(function(ok){
+     if(!ov||ovKind!=='neterr')return;rb.disabled=false;rb.textContent='Try again';
+     if(!ok){if(m)m.textContent='Still no internet connection. Try again or continue offline.';return}
+     var boot2=fromBoot||!window.supabase;closeOv(false);
+     if(boot2){location.reload();return}
+     var p=window.__f2sCloudResync?window.__f2sCloudResync():null,q=window.__f2sServerSyncNow?window.__f2sServerSyncNow():null;
+     Promise.all([safe(p),safe(q)]).then(function(){try{window.dispatchEvent(new Event('online'))}catch(e){}toast('Back online','ok')});
+    });
+   }
+  }
+ }
+
+ /* ---------- Study Settings row ---------- */
+ function refreshRows(){try{window.f2ssSettings&&window.f2ssSettings.refresh&&window.f2ssSettings.refresh()}catch(e){}}
+ /* After switching to offline mode, land straight on the study timer page (closing Study Settings if it is open). */
+ function goStudyPage(){
+  setTimeout(function(){
+   try{var c=document.getElementById('f2ssGoalClose');if(c)c.click()}catch(e){}
+   try{
+    if(document.body.classList.contains('f2s-study-system-open'))return;
+    var b=document.querySelector('#f2sGlobalNav button[data-dest="study"]')||document.querySelector('button[data-dest="study"]');
+    if(b)b.click();else location.hash='#/study';
+   }catch(e){}
+  },240);
+ }
+ N.goStudyPage=goStudyPage;
+ function presync(){if(!navigator.onLine||!window.__f2sServerSyncNow)return Promise.resolve();return Promise.race([safe(window.__f2sServerSyncNow()),wait(2500)])}
+ function goOfflineFlow(){askOffline().then(function(ok){if(ok){presync().then(function(){N.setOffline(true);toast('Offline mode on \u00B7 study is saved on this device','warn');goStudyPage()})}})}
+ function regRow(){
+  var S=window.f2ssSettings;if(!S||!S.rows)return false;
+  if(S.rows.some(function(r){return r.id==='netmode'}))return true;
+  var row={id:'netmode',
+   get icon(){return '<span class="f2sNetRowIco'+(N.offline?' off':'')+'">'+(N.offline?I.off:I.wifi)+'</span>'},
+   get title(){return 'Offline mode<i class="f2sNetPill'+(N.offline?' on':'')+'">'+(N.offline?'ON':'OFF')+'</i>'},
+   sub:function(){return N.offline?(busy?'Syncing your study\u2026':'Saved on this device \u00B7 tap to return online'):'Study without internet \u00B7 syncs when you return'},
+   onOpen:function(){if(N.offline)openStatus();else goOfflineFlow()}};
+  var i=-1;S.rows.forEach(function(r,k){if(r.id==='dayoff')i=k});
+  if(i<0)S.rows.push(row);else S.rows.splice(i,0,row);
+  refreshRows();return true;
+ }
+
+ function pulse(){if(!bar)return;bar.classList.add('pulse');setTimeout(function(){bar&&bar.classList.remove('pulse')},4500)}
+ function boot(){
+  var st=document.createElement('style');st.id='f2sNetCss';st.textContent=css;document.head.appendChild(st);
+  if(N.offline&&!N.since())ls(SINCE,String(Date.now()));
+  renderBar();
+  var n=0;(function t(){if(regRow()||++n>60)return;setTimeout(t,400)})();
+  setTimeout(function(){
+   if(N.offline||!N.hasCachedSession())return;
+   if(!navigator.onLine)showDlg(true);else N.probe(6000).then(function(ok){if(!ok&&!N.offline)showDlg(true)});
+  },700);
+  window.addEventListener('offline',function(){
+   if(N.offline){renderBar();renderSheet();return}
+   setTimeout(function(){if(!navigator.onLine&&!N.offline&&N.hasCachedSession())showDlg(false)},1200);
+  });
+  window.addEventListener('online',function(){
+   if(N.offline){renderBar();renderSheet();pulse();toast('Internet is back \u00B7 tap \u201CGo online\u201D to sync','ok');return}
+   if(shown){var b=fromBoot;closeOv(false);if(b){location.reload();return}}
+   refreshRows();
+   /* connection came back without offline mode: push the study timer + data right away */
+   setTimeout(function(){try{window.__f2sServerSyncNow&&window.__f2sServerSyncNow()}catch(e){}},1200);
+  });
+  document.addEventListener('visibilitychange',function(){if(!document.hidden&&N.offline){renderBar();renderSheet()}if(!document.hidden&&!N.offline&&ls(RESYNC)&&navigator.onLine){bgN=0;bgRetry()}});
+  if(!N.offline&&ls(RESYNC))setTimeout(function(){if(!N.offline&&navigator.onLine){bgN=0;bgRetry()}},2500);
+  function tickLive(){
+   try{
+    var s=barState();
+    if(bar){var sm=bar.querySelector('.nt small');if(sm&&sm.textContent!==s.s)sm.textContent=s.s}
+    if(ov&&ovKind==='status'){
+     var a=ov.querySelector('[data-live="since"]'),c=ov.querySelector('[data-live="st"]');
+     if(a){var v=ago(Date.now()-N.since());if(a.textContent!==v)a.textContent=v}
+     if(c){var w=hms(N.studiedOffline());if(c.textContent!==w)c.textContent=w}
+    }
+   }catch(e){}
+  }
+  setInterval(function(){if(N.offline&&!document.hidden)tickLive()},1000);
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
+})();
+</script>
+
 <script id="f2s-perf-and-nav-core-v1">
 /* 1) Body-wide MutationObservers (there are many) used to re-run for every single DOM change during a tab render.
       Coalesce them: heavy observers (document.body / #root with subtree) now run once, shortly after the burst. */
@@ -12404,6 +12802,7 @@ body{overflow-x:hidden}
     SUPABASE_PUBLISHABLE_KEY
   );
   window.f2sSupabase = client;
+  try { window.f2sNet && window.f2sNet.attach(client); } catch (_) {}
 
   /* F2S offline read-cache: remember the last good result of read-only RPCs and serve it when the network is down. */
   (function () {
@@ -12413,7 +12812,7 @@ body{overflow-x:hidden}
       var isRead = function (n) { return /^(get_|f2s_get_|f2s_read_)/.test(n) && !/^admin_/.test(n); };
       var netFail = function (err) {
         var m = String((err && (err.message || err.details)) || err || "");
-        return !navigator.onLine || /fetch|network|load failed|timeout|offline/i.test(m);
+        return !navigator.onLine || !!(window.f2sNet && window.f2sNet.offline) || /fetch|network|load failed|timeout|offline/i.test(m);
       };
       client.rpc = function (name, args, opts) {
         if (!isRead(String(name))) return orig(name, args, opts);
@@ -16632,7 +17031,7 @@ May Allah make this journey beneficial for both of us. Please remember me in you
  // Keep the navigation visible on every website page, but never show the old floating APK CTA.
  const originalApk=$('f2sApkInstallBtn');if(originalApk){originalApk.style.display='none';originalApk.setAttribute('aria-hidden','true')}
  function renderPasswordRecovery(){shell.classList.add('show');document.body.classList.add('f2s-challenge-open');shell.innerHTML=`<div class="f2s-ch-wrap"><div class="f2s-ch-top"><div class="f2s-ch-brand"><div class="f2s-ch-mark f2s-shared-brand-mark"><img src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><b>FAJR TO SUCCESS</b><small>ACCOUNT SECURITY</small></div></div></div><section class="f2s-ch-login"><div class="f2s-ch-kicker">PASSWORD RECOVERY</div><h1>Set a new password</h1><p>Choose a new password for your F2S account.</p><form id="chRecoveryForm" class="f2s-ch-login-form"><label class="f2s-ch-field">New password<input name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label><label class="f2s-ch-field">Confirm new password<input name="confirm" type="password" minlength="8" autocomplete="new-password" required placeholder="Enter it again"></label><button class="f2s-ch-btn primary" type="submit">Update password</button></form><p id="chRecoveryStatus" class="f2s-ch-note" role="status"></p></section></div>`;$('chRecoveryForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),password=String(f.get('password')||''),confirmPassword=String(f.get('confirm')||''),status=$('chRecoveryStatus'),btn=e.currentTarget.querySelector('button[type=submit]');if(password!==confirmPassword){status.textContent='Passwords do not match.';return}btn.disabled=true;try{const q=await window.f2sSupabase.auth.updateUser({password});if(q.error)throw q.error;status.textContent='Password updated successfully. Opening your F2S account…';await fetchMemberProfile();setTimeout(()=>{state.loggedIn=!!memberProfile;showRoute('challenge')},700)}catch(err){status.textContent='Could not update password: '+(err.message||err)}finally{btn.disabled=false}}}
- if(window.f2sSupabase){window.f2sSupabase.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY')setTimeout(renderPasswordRecovery,0)});/* hash-based duplicate recovery trigger removed — onAuthStateChange handles it */window.f2sSupabase.auth.getSession().then(async r=>{if(r.data?.session){try{await fetchMemberProfile()}catch(e){console.warn('[F2S] Profile load:',e.message)}if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}else{state.loggedIn=false;state.profile={...defaultState.profile};memberProfile=null;authUser=null;save();if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}updateNav();f2sAuthDone()}).catch(()=>{state.loggedIn=false;if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage());updateNav();f2sAuthDone()})}else{state.loggedIn=false;if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage());f2sAuthDone()}updateNav();
+ if(window.f2sSupabase){window.f2sSupabase.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY')setTimeout(renderPasswordRecovery,0)});/* hash-based duplicate recovery trigger removed — onAuthStateChange handles it */window.f2sSupabase.auth.getSession().then(async r=>{if(r.data?.session){try{await fetchMemberProfile()}catch(e){console.warn('[F2S] Profile load:',e.message)}if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}else if(window.f2sNet&&window.f2sNet.hasCachedSession()&&(window.f2sNet.offline||!navigator.onLine)){/* offline: keep the saved sign-in */if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}else{state.loggedIn=false;state.profile={...defaultState.profile};memberProfile=null;authUser=null;save();if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}updateNav();f2sAuthDone()}).catch(()=>{if(!(window.f2sNet&&window.f2sNet.hasCachedSession()))state.loggedIn=false;if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage());updateNav();f2sAuthDone()})}else{if(!(window.f2sNet&&window.f2sNet.hasCachedSession()))state.loggedIn=false;if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage());f2sAuthDone()}updateNav();
  // Expire a cycle at the date boundary even if the Challenge page stays open.
  const checkChallengeExpiry=()=>{if(expireChallengeCycleIfNeeded()&&state.loggedIn&&currentPage()==='challenge')renderDashboard()};
  window.addEventListener('focus',checkChallengeExpiry);
@@ -16955,7 +17354,7 @@ May Allah make this journey beneficial for both of us. Please remember me in you
     statusEl.append(strong, small);
   };
   const CLOUD_KEYS = /^f2s_/i;
-  const NEVER_SYNC = /(?:public_views|analytics|visitor|session|apk_download|spa_history|authoritative|visit_started|pwa_install|nav_install|install_device|pending_sync)/i;
+  const NEVER_SYNC = /(?:net_mode|rpc_cache|public_views|analytics|visitor|session|apk_download|spa_history|authoritative|visit_started|pwa_install|nav_install|install_device|pending_sync)/i;
   let client = null, userId = null, syncing = false, restoring = false, timer = null, ready = false;
   const dirty = new Set();
   window.__f2sSafeSet=function(key,value){
@@ -17001,6 +17400,7 @@ May Allah make this journey beneficial for both of us. Please remember me in you
   }
   async function flush(){
     if(!client || !userId || syncing || !dirty.size) return;
+    if(window.f2sNet && window.f2sNet.offline) return; /* offline mode: keep changes queued on this device */
     syncing = true;
     const keys = Array.from(dirty); dirty.clear();
     const failed=[];
@@ -17097,6 +17497,7 @@ May Allah make this journey beneficial for both of us. Please remember me in you
       window.dispatchEvent(new CustomEvent('f2s:cloud-ready',{detail:{userId}}));
     }catch(e){
       restoring=false; ready=false;
+      if(!navigator.onLine||(window.f2sNet&&window.f2sNet.offline)||/failed to fetch|network|load failed/i.test(String(e&&e.message||e))){ say('local','Saved on this device','Changes sync automatically when you are back online.'); return; }
       say('error','F2S Cloud · Setup needed',String(e&&e.message||e).slice(0,160));
       console.warn('[F2S Cloud] Could not load user state. Apply the SQL migration and check RLS.',e);
     }
@@ -17130,7 +17531,8 @@ May Allah make this journey beneficial for both of us. Please remember me in you
       setTimeout(()=>connectSession(session),0);
     });
   }
-  window.addEventListener('online',()=>{ if(dirty.size) flush(); });
+  window.__f2sCloudResync=function(){ if(!client) return Promise.resolve(false); ready=false; return client.auth.getSession().then(function(r){ return connectSession(r&&r.data&&r.data.session); }).then(function(){ return !!ready && !dirty.size; }).catch(function(){ return false; }); };
+  window.addEventListener('online',()=>{ if(window.f2sNet && window.f2sNet.offline) return; if(!ready) window.__f2sCloudResync(); else if(dirty.size) flush(); });
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot,{once:true});
   else boot();
 })();
@@ -30031,6 +30433,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
     Without merging, the next save() would overwrite the cloud copy with a partial/empty local one.
     Merge append-only logs (sessions/breaks) and check-ins instead of replacing them. */
  const mergeCloudState=()=>{try{
+  let __t0=null;try{__t0=totalFor(x=>x.date===today())}catch(_){}
   const s=JSON.parse(localStorage.getItem(KEY)||'null');
   if(s&&typeof s==='object'){
    const keyOf=x=>(x&&x.at)?'at:'+x.at:JSON.stringify(x);
@@ -30042,6 +30445,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
    {const dT=new Set([...(data.deletedTasks||[]),...(Array.isArray(s.deletedTasks)?s.deletedTasks:[])]);data.deletedTasks=[...dT];const have=new Set(data.tasks.map(tkey));(Array.isArray(s.tasks)?s.tasks:[]).forEach(t=>{if(t&&!have.has(tkey(t))&&!dT.has(tkey(t))){data.tasks.push(t);have.add(tkey(t))}});data.tasks=data.tasks.filter(t=>!dT.has(tkey(t)));_prevTK=new Set(data.tasks.map(tkey))}
   }
   try{const c=JSON.parse(localStorage.getItem('f2s_personal_daily_checkins_v1')||'null');if(c&&typeof c==='object'&&typeof checkinStore==='object'){Object.keys(c).forEach(d=>{checkinStore[d]={...(c[d]||{}),...(checkinStore[d]||{})}});saveCheckin()}}catch(e){}
+  try{const __sc=window.__f2sServerCompleted;if(__t0!==null&&__sc&&__sc.at!=null)__sc.at=Number(__sc.at)+(totalFor(x=>x.date===today())-__t0)}catch(_){}
   save();
   try{render()}catch(e){}
  }catch(e){console.warn('[F2S] cloud merge failed',e)}};
@@ -30084,7 +30488,10 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  let selectedTodoDate=today(); data.tasks.forEach(t=>{if(!t.date)t.date=today();if(!Array.isArray(t.subTasks))t.subTasks=[]}); if(data.plans.length===0)save(); const selectedDateObj=()=>new Date(selectedTodoDate+'T12:00:00'); const shiftDate=(date,days)=>{const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+days);return dayKey(d)};
  const totalFor=fn=>data.sessions.filter(fn).reduce((a,x)=>a+(Number(x.seconds)||0),0);
  /* Server-synced today total: the same number the main timer and group room show. */
- const serverTodayTotal=()=>{const sc=window.__f2sServerCompleted;if(!sc||sc.day!==today())return 0;return Math.max(0,Number(sc.sec)||0)+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0)};
+ /* Server total + whatever THIS device studied since the server last answered (offline / not yet synced). Never drops when the timer is paused. */
+ const serverBase=()=>{const sc=window.__f2sServerCompleted;if(!sc||sc.day!==today())return 0;const base=Math.max(0,Number(sc.sec)||0),at=Number(sc.at);if(sc.at==null||!Number.isFinite(at))return base;let now=0;try{now=totalFor(x=>x.date===today())+elapsed}catch(_){}return base+Math.max(0,now-at)};
+ window.__f2sServerBase=serverBase;
+ const serverTodayTotal=()=>{const sc=window.__f2sServerCompleted;if(!sc||sc.day!==today())return 0;return serverBase()+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0)};
  const syncServerAfterEdit=()=>{try{window.__f2sServerSetToday?.(totalFor(x=>x.date===today())+elapsed)}catch(_){}};
  const serverExtra=()=>{const local=totalFor(x=>x.date===today())+(elapsed+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0));return Math.max(0,serverTodayTotal()-local)};
 
@@ -30173,7 +30580,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  function render(){
   const live=elapsed+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0);
   if(pomodoro){const left=pomoSettings.focus-live;const abs=Math.abs(left);$('f2ssTimer').textContent=(left<0?'-':'')+clock(abs);$('f2ssTimer').setAttribute('aria-label',left<0?`Pomodoro overtime ${clock(abs)}`:`Pomodoro remaining ${clock(abs)}`)}else{$('f2ssTimer').textContent=clock(live);$('f2ssTimer').removeAttribute('aria-label')}
-  const todaySaved=totalFor(x=>x.date===today()),__sc=window.__f2sServerCompleted,__srv=(__sc&&__sc.day===today())?(Number(__sc.sec)||0)+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0):0,todaySecs=Math.max(todaySaved+live,__srv),weekSecs=totalFor(x=>x.date>=monday()&&x.date<=today())+live+serverExtra(),dailyTarget=personalGoal(),pct=Math.min(100,todaySecs/dailyTarget*100);window.__f2sTodayStudyTotal=()=>Math.max(0,totalFor(x=>x.date===today())+current(),serverTodayTotal());window.__f2sSavedStudyTotal=()=>Math.max(0,totalFor(x=>x.date===today()));window.__f2sDailyGoalSeconds=()=>personalGoal();window.__f2sCardInfo=()=>{try{const live=current(),tk=data.tasks.find(t=>t.text===activeTaskText&&t.date===today()&&Number(t.duration)>0)||data.tasks.find(t=>t.text===activeTaskText&&Number(t.duration)>0);return{pomodoro:!!pomodoro,pomoFocus:Number(pomoSettings.focus)||0,taskGoal:tk?Number(tk.duration)*60:0,taskDone:tk?totalFor(x=>x.date===today()&&x.subject===activeTaskText)+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):elapsed):0,week:Math.max(0,totalFor(x=>x.date>=monday()&&x.date<=today())+live+serverExtra())}}catch(_){return{}}};window.__f2sReconcileTotal=()=>Math.max(0,totalFor(x=>x.date===today())+elapsed);
+  const todaySaved=totalFor(x=>x.date===today()),__sc=window.__f2sServerCompleted,__srv=(__sc&&__sc.day===today())?serverBase()+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0):0,todaySecs=Math.max(todaySaved+live,__srv),weekSecs=totalFor(x=>x.date>=monday()&&x.date<=today())+live+serverExtra(),dailyTarget=personalGoal(),pct=Math.min(100,todaySecs/dailyTarget*100);window.__f2sTodayStudyTotal=()=>Math.max(0,totalFor(x=>x.date===today())+current(),serverTodayTotal());window.__f2sSavedStudyTotal=()=>Math.max(0,totalFor(x=>x.date===today()));window.__f2sDailyGoalSeconds=()=>personalGoal();window.__f2sCardInfo=()=>{try{const live=current(),tk=data.tasks.find(t=>t.text===activeTaskText&&t.date===today()&&Number(t.duration)>0)||data.tasks.find(t=>t.text===activeTaskText&&Number(t.duration)>0);return{pomodoro:!!pomodoro,pomoFocus:Number(pomoSettings.focus)||0,taskGoal:tk?Number(tk.duration)*60:0,taskDone:tk?totalFor(x=>x.date===today()&&x.subject===activeTaskText)+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):elapsed):0,week:Math.max(0,totalFor(x=>x.date>=monday()&&x.date<=today())+live+serverExtra())}}catch(_){return{}}};window.__f2sReconcileTotal=()=>Math.max(0,totalFor(x=>x.date===today())+elapsed);
   if(!pomodoro){$('f2ssTimer').textContent=clock(todaySecs);$('f2ssTimer').setAttribute('aria-label','Total study time today '+clock(todaySecs));}
   renderStudyCalendar();
   $('f2ssProgress').style.width=pct+'%';$('f2ssProgressLabel').textContent=Math.floor(pct)+'% of '+(dailyTarget/3600)+'-hour daily goal';$('f2ssRemaining').textContent=todaySecs>=dailyTarget?'Daily goal reached':short(dailyTarget-todaySecs)+' remaining';$('f2ssDailyGoalDisplay').textContent='DAILY GOAL · '+goalLabel(dailyTarget)+' HRS';
@@ -34960,7 +35367,7 @@ async function egDeleteGroup(id,ownerId){
     const sc=window.__f2sServerCompleted;
     if(!sc||sc.day!==dayKey())return local;
     const mt=window.__f2sMainTimerState?.()||{};
-    const srv=fmtSafe(sc.sec)+(mt.running?fmtSafe(mt.segment):0);
+    const srv=fmtSafe(window.__f2sServerBase?window.__f2sServerBase():sc.sec)+(mt.running?fmtSafe(mt.segment):0);
     return Math.max(local,srv);
   }
   window.__f2sSelfDailyTotal=selfTotal;
@@ -35158,7 +35565,7 @@ async function egDeleteGroup(id,ownerId){
   if(old){try{sb?.removeChannel(old)}catch(_){}}
  }
  async function connect(R){
-  const sb=window.f2sSupabase;if(!sb||R.channel||R.connecting||R.destroyed)return;R.connecting=true;
+  const sb=window.f2sSupabase;if(!sb||R.channel||R.connecting||R.destroyed)return;if(window.f2sNet&&window.f2sNet.offline)return;R.connecting=true;
   try{
    const u=await ensureUser();if(!u)return;
    await loadRoster(R);
@@ -35311,6 +35718,12 @@ async function egDeleteGroup(id,ownerId){
  dotsEl.addEventListener('click',e=>{const b=e.target.closest('.f2s-inline-dot');if(!b)return;strip.scrollTo({left:Number(b.dataset.i)*strip.clientWidth,behavior:'smooth'})});
 
  function timerVisibility(){
+  /* Offline mode: the live study room is hidden and disconnected. Back online (timer running) it opens again by itself. */
+  if(window.f2sNet&&window.f2sNet.offline){
+   if(!box.hidden)box.hidden=true;
+   rooms.forEach(R=>{if(R.channel||R.connected)teardown(R);if(R.host.childElementCount)R.host.replaceChildren()});
+   lastRunning=null;return;
+  }
   const mt=window.__f2sMainTimerState?.()||{},running=!!mt.running||!!window.__f2sPrayerActivityActive;
   if(box.hidden===running){box.hidden=!running;if(running)restoreActive()}
   if(running){rooms.forEach(R=>{if(!R.channel&&!R.connecting)connect(R)})}
@@ -35346,6 +35759,7 @@ async function egDeleteGroup(id,ownerId){
  setInterval(()=>{if(!box.hidden&&user)rooms.forEach(R=>loadRoster(R))},300000);
  document.addEventListener('visibilitychange',()=>{timerVisibility();if(!document.hidden)revive()});
  window.addEventListener('online',()=>{if(!box.hidden)revive()});
+ window.addEventListener('f2s:net-mode',()=>{try{timerVisibility()}catch(_){}});
  window.addEventListener('focus',()=>{if(!box.hidden)revive()});
  timerVisibility();
 })();
@@ -35359,18 +35773,42 @@ async function egDeleteGroup(id,ownerId){
  try{sb.auth.onAuthStateChange((_e,sess)=>{window.__f2sAuthUserId=sess?.user?.id?String(sess.user.id):''})}catch(_){}
  const dayKey=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
  let serverSeconds=0,activeAt=null,lastRunning=null,lastAction=0,ready=false,busy=false,queuedAction=null,lastLiveSeconds=0,lastLiveDay='';let retryAction=null;
+ /* The last server answer is kept on this device (with how much this device had studied at that moment), so an offline pause / reload never shows an older total. */
+ const SRV_K='f2s_srv_today_rpc_cache',SETP_K='f2s_srv_set_pending_rpc_cache';
+ /* 'at' = how much of this device's own study the server has already counted. A plain read / start never moves it, and a stop / import
+    that did not raise the server total does not either, so unsent (offline) study can never fall out of the displayed total. */
+ const snapAt=(action,prev,atBefore,newSec)=>{
+  try{
+   if(!prev||prev.day!==dayKey()||prev.at==null||!Number.isFinite(Number(prev.at)))return atBefore;
+   const pa=Number(prev.at),ps=Number(prev.sec)||0;
+   if(action==='read'||action==='start')return pa;
+   if(action==='set')return newSec>=Math.max(0,Math.floor(Number(window.__f2sSetSeconds)||0))-1?atBefore:pa;
+   return (atBefore-pa<2||newSec>ps+1)?atBefore:pa;
+  }catch(_){return atBefore}
+ };
+ const persistSrv=()=>{try{const sc=window.__f2sServerCompleted;if(sc&&sc.day===dayKey())localStorage.setItem(SRV_K,JSON.stringify({day:sc.day,sec:sc.sec,at:sc.at}))}catch(_){}};
+ try{const j=JSON.parse(localStorage.getItem(SRV_K)||'null');if(j&&j.day===dayKey()&&Number.isFinite(Number(j.sec))&&!window.__f2sServerCompleted)window.__f2sServerCompleted={sec:Math.max(0,Number(j.sec)||0),day:j.day,at:(j.at==null||!Number.isFinite(Number(j.at)))?undefined:Number(j.at)}}catch(_){}
  const legacyTotal=window.__f2sTodayStudyTotal;
  window.__f2sLegacyTodayStudyTotal=()=>Math.max(0,Number(legacyTotal?.())||0);
  const fmt=n=>{n=Math.max(0,Math.floor(Number(n)||0));return String(Math.floor(n/3600)).padStart(2,'0')+':'+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')};
- async function call(action){
+ let authFail=false;
+  /* offline pause/resume cannot reach the server; remember it so the stale server segment is closed and a fresh one opened when back online */
+  let offTrans=false,offPrev=null;
+  setInterval(()=>{try{if(window.f2sNet&&window.f2sNet.offline){const m=window.__f2sMainTimerState?.();if(!m)return;const r=!!m.running;if(offPrev===null)offPrev=r;else if(offPrev!==r){offPrev=r;offTrans=true}}else offPrev=null}catch(_){}},400);
+  /* A token that expired while offline is refreshed once and the call repeated. */
+  async function call(action){const r=await callOnce(action);if(r===null&&authFail){authFail=false;try{await sb.auth.refreshSession()}catch(_){}return await callOnce(action)}return r}
+  async function callOnce(action){
+  if(window.f2sNet&&window.f2sNet.offline){if(action==='start'||action==='stop')retryAction=action;return null;}
   if(busy){queuedAction=action;return null;}busy=true;
+  const atBefore=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
+  const prevSc=window.__f2sServerCompleted;
   try{
    const {data,error}=await sb.rpc('f2s_shared_timer_action',{p_action:action,p_date:dayKey(),p_import_seconds:action==='set'?Math.max(0,Math.floor(Number(window.__f2sSetSeconds)||0)):action==='import'?Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0)):(action==='stop'?Math.max(0,Math.floor(Number(window.__f2sPendingStopSec)||0)):(action==='start'?Math.max(0,Math.min(21600,Math.floor(Number(window.__f2sMainTimerState?.()?.segment)||0))):null))});
    if(error)throw error;
    const row=Array.isArray(data)?data[0]:data;
-   if(row){serverSeconds=Math.max(0,Number(row.completed_seconds)||0);activeAt=row.active_started_at||null;ready=true;lastAction=Date.now();window.__f2sServerCompleted={sec:serverSeconds,day:dayKey()};try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}if(action==='start'||action==='stop'){if(retryAction===action)retryAction=null}if(action==='stop'){window.__f2sPendingStopSec=0;try{window.__f2sPersistMainTimer?.()}catch(_){}setTimeout(()=>{reconcile().catch(()=>{})},400)}}
+   if(row){serverSeconds=Math.max(0,Number(row.completed_seconds)||0);activeAt=row.active_started_at||null;ready=true;lastAction=Date.now();window.__f2sServerCompleted={sec:serverSeconds,day:dayKey(),at:snapAt(action,prevSc,atBefore,serverSeconds)};persistSrv();try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}if(action==='start'||action==='stop'){if(retryAction===action)retryAction=null}if(action==='stop'){window.__f2sPendingStopSec=0;try{window.__f2sPersistMainTimer?.()}catch(_){}setTimeout(()=>{reconcile().catch(()=>{})},400)}}
    return row;
-  }catch(e){console.warn('[F2S shared timer]',action,e);if(action==='start'||action==='stop')retryAction=action;return null}
+  }catch(e){console.warn('[F2S shared timer]',action,e);try{if(/jwt|expired|invalid token|not authenticated|401/i.test(String((e&&(e.message||e.code||e.details))||e)))authFail=true}catch(_){}if(action==='start'||action==='stop')retryAction=action;return null}
   finally{busy=false;if(queuedAction){const q=queuedAction;queuedAction=null;call(q);}}
  }
  function live(){const d=dayKey();if(d!==lastLiveDay){lastLiveDay=d;lastLiveSeconds=0;}const raw=serverSeconds+(activeAt?Math.max(0,Math.floor((Date.now()-Date.parse(activeAt))/1000)):0);lastLiveSeconds=Math.max(lastLiveSeconds,raw);return lastLiveSeconds}
@@ -35383,7 +35821,7 @@ async function egDeleteGroup(id,ownerId){
   if(lp>serverSeconds+1)await call('import');
  }
  async function poll(){
-  const mt=window.__f2sMainTimerState?.();if(!mt)return;
+  if(window.f2sNet&&window.f2sNet.offline)return;const mt=window.__f2sMainTimerState?.();if(!mt)return;
   const running=!!mt.running;
   /* A start/stop that failed (offline, app killed) is retried until the server confirms, so the server never keeps counting while the timer is paused. */
   if(retryAction&&lastRunning!==null){const want=running?'start':'stop';if(retryAction==='start'&&want!=='start')retryAction=null;else if(!busy){await call(retryAction);return}}
@@ -35406,11 +35844,69 @@ async function egDeleteGroup(id,ownerId){
   await call('read');applyDisplay();await poll();await reconcile();
  }
  window.__f2sServerSetToday=async function(sec){
+  const want=Math.max(0,Math.floor(Number(sec)||0));
+  if(window.f2sNet&&window.f2sNet.offline){/* offline: show + keep the edit on this device, send it when back online */
+   window.__f2sServerCompleted={sec:want,day:dayKey(),at:want};persistSrv();try{localStorage.setItem(SETP_K,'1')}catch(_){}
+   try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}
+   return null;
+  }
   for(let i=0;i<30&&busy;i++)await new Promise(r=>setTimeout(r,150));
-  window.__f2sSetSeconds=Math.max(0,Math.floor(Number(sec)||0));
-  return await call('set');
+  window.__f2sSetSeconds=want;
+  const row=await call('set');
+  try{if(row)localStorage.removeItem(SETP_K);else localStorage.setItem(SETP_K,'1')}catch(_){}
+  return row;
  };
- window.__f2sServerResetToday=async function(){
+ /* Back online: align start/stop with the server, send the study done offline, refresh the total. Safe to call any time. */
+ let syncing=null;const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
+ const idle=async()=>{for(let i=0;i<60&&busy;i++)await sleepMs(100)};
+ window.__f2sServerSyncNow=function(){
+  if(syncing)return syncing;
+  syncing=(async()=>{
+   if(window.f2sNet&&window.f2sNet.offline)return false;
+   let ok=true;
+   try{
+    await idle();
+    /* close the stale server segment first: an import before it would be counted twice by the stop */
+     if(offTrans){const m=window.__f2sMainTimerState?.();if(m&&m.running){const r0=await call('read');if(r0&&r0.active_started_at&&Math.abs(Date.parse(r0.active_started_at)-(Date.now()-m.segment*1000))>4000){await call('stop');await idle();await call('start');await idle()}}offTrans=false}
+     if(localStorage.getItem(SETP_K)==='1'){const r=await window.__f2sServerSetToday(Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0)));if(!r)ok=false}
+    await idle();await poll();
+    await idle();const row=await call('read');if(!row)ok=false;
+    await idle();
+    if(row){
+     const sc=window.__f2sServerCompleted,lp=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
+     const unsent=(sc&&sc.day===dayKey()&&sc.at!=null)?Math.max(0,lp-Number(sc.at)):0;
+     if(unsent>=2){window.__f2sSetSeconds=Math.max(0,Math.floor(serverSeconds+unsent));const r2=await call('set');if(!r2)ok=false}
+     else await reconcile();
+    }
+    await idle();
+    try{window.__f2sReportStudyMeta?.()}catch(_){}
+    return ok&&!retryAction;
+   }catch(e){console.warn('[F2S sync now]',e);return false}
+  })().finally(()=>{syncing=null});
+  return syncing;
+ };
+ /* After offline mode: confirm the server holds at least everything studied on this device; raise it if not (GREATEST, never double counts). */
+  window.__f2sServerVerify=async function(){
+   try{
+    if(window.f2sNet&&window.f2sNet.offline)return false;
+    await idle();const row=await call('read');if(!row)return false;
+    let lp=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
+    if(lp>serverSeconds+1){await idle();const r=await call('import');if(!r)return false;await idle();if(!(await call('read')))return false}
+    lp=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
+    return serverSeconds+1>=lp&&!retryAction;
+   }catch(e){return false}
+  };
+  /* Offline mode that crossed midnight: send an earlier day's total too (server import = GREATEST, never double counts). */
+  window.__f2sServerImportDay=async function(day,sec){
+   try{
+    if(window.f2sNet&&window.f2sNet.offline)return false;
+    sec=Math.max(0,Math.floor(Number(sec)||0));if(sec<=0)return true;
+    const {data,error}=await sb.rpc('f2s_shared_timer_action',{p_action:'import',p_date:String(day),p_import_seconds:sec});
+    if(error)throw error;
+    return !!(Array.isArray(data)?data[0]:data);
+   }catch(e){console.warn('[F2S import day]',day,e);return false}
+  };
+  window.__f2sServerResetToday=async function(){
   for(let i=0;i<30&&busy;i++)await new Promise(r=>setTimeout(r,150));
   const row=await call('reset');
   if(row){const mt=window.__f2sMainTimerState?.();if(mt?.running)await call('start');}
@@ -36235,6 +36731,7 @@ body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-menu-popover:not([hidden
  var lastSyncTxt=function(){var t=+localStorage.getItem('f2s_last_online')||0;if(!t)return '';var m=Math.round((Date.now()-t)/60000);return ' \u00B7 synced '+(m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago')};
  var markOnline=function(){if(navigator.onLine){try{localStorage.setItem('f2s_last_online',String(Date.now()))}catch(_){}}};
  function offBar(offline){
+  try{if(window.f2sNet&&window.f2sNet.managed())return}catch(_){}
   if(!ob){ob=document.createElement('div');ob.id='f2sOfflineBar';ob.setAttribute('role','status');document.body.appendChild(ob)}
   clearTimeout(obT);
   if(offline){ob.className='show';ob.textContent='Offline \u00B7 study is saved on this device'+lastSyncTxt()}
