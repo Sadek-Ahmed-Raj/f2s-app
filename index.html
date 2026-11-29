@@ -107,21 +107,12 @@
   });
  }
  /* One full sync pass: cloud data + study timer, then verify the server really holds everything studied on this device. */
- function syncPastDays(){
-  var from=ls(RESYNC)||'';
-  if(!/^\d{4}-\d\d-\d\d$/.test(from)||!window.__f2sServerImportDay)return Promise.resolve(true);
-  var td=dayKey(),d=new Date(from+'T12:00:00'),days=[],n=0;
-  for(;n<31;d.setDate(d.getDate()+1),n++){var k=dayKeyOf(d);if(k>=td)break;days.push(k)}
-  var i=0,ok=true;
-  function next(){if(i>=days.length)return Promise.resolve(ok);var k=days[i++];return safe(window.__f2sServerImportDay(k,dayTotal(k))).then(function(r){if(!r)ok=false;return next()})}
-  return next();
- }
  function syncOnce(){
   var p1=window.__f2sCloudResync?window.__f2sCloudResync():true;
   var p2s=window.__f2sServerSyncNow?window.__f2sServerSyncNow():true;
   return Promise.all([safe(p1),safe(p2s)]).then(function(r){
    if(!(r[0]&&r[1]))return false;
-   return syncPastDays().then(function(pd){return pd&&safe(window.__f2sServerVerify?window.__f2sServerVerify():true)});
+   return safe(window.__f2sServerVerify?window.__f2sServerVerify():true);
   });
  }
  function syncAll(n){return syncOnce().then(function(ok){if(ok||n>=2)return ok;return wait(1400*(n+1)).then(function(){return syncAll(n+1)})})}
@@ -141,10 +132,8 @@
   busy=true;phase='';renderBar();renderSheet();
   return N.probe(6000).then(function(ok){
    if(!ok){busy=false;phase='fail';failMsg='No internet connection yet';renderBar();renderSheet();toast('Still no internet connection','warn');clearTimeout(pulseT);pulseT=setTimeout(function(){phase='';renderBar();renderSheet()},5000);return false}
-   var studied=N.studiedOffline(),offDay='';
-   try{var bb=JSON.parse(ls(BASE)||'null');offDay=(bb&&bb.day)||''}catch(e){}
-   var prevFlag=ls(RESYNC)||'';
-   N.setOffline(false);ls(RESYNC,(/^\d{4}-/.test(prevFlag)&&(!offDay||prevFlag<offDay))?prevFlag:(offDay||'1'));toast('Back online \u00B7 syncing your study\u2026','ok');
+   var studied=N.studiedOffline();
+   N.setOffline(false);ls(RESYNC,'1');toast('Back online \u00B7 syncing your study\u2026','ok');
    return refreshAuth().then(function(){return syncAll(0)}).then(function(saved){
     if(saved)ls(RESYNC,null);
     busy=false;phase=saved?'done':'partial';renderBar();renderSheet();refreshRows();
@@ -351,8 +340,7 @@
   },240);
  }
  N.goStudyPage=goStudyPage;
- function presync(){if(!navigator.onLine||!window.__f2sServerSyncNow)return Promise.resolve();return Promise.race([safe(window.__f2sServerSyncNow()),wait(2500)])}
- function goOfflineFlow(){askOffline().then(function(ok){if(ok){presync().then(function(){N.setOffline(true);toast('Offline mode on \u00B7 study is saved on this device','warn');goStudyPage()})}})}
+ function goOfflineFlow(){askOffline().then(function(ok){if(ok){N.setOffline(true);toast('Offline mode on \u00B7 study is saved on this device','warn');goStudyPage()}})}
  function regRow(){
   var S=window.f2ssSettings;if(!S||!S.rows)return false;
   if(S.rows.some(function(r){return r.id==='netmode'}))return true;
@@ -387,8 +375,8 @@
    /* connection came back without offline mode: push the study timer + data right away */
    setTimeout(function(){try{window.__f2sServerSyncNow&&window.__f2sServerSyncNow()}catch(e){}},1200);
   });
-  document.addEventListener('visibilitychange',function(){if(!document.hidden&&N.offline){renderBar();renderSheet()}if(!document.hidden&&!N.offline&&ls(RESYNC)&&navigator.onLine){bgN=0;bgRetry()}});
-  if(!N.offline&&ls(RESYNC))setTimeout(function(){if(!N.offline&&navigator.onLine){bgN=0;bgRetry()}},2500);
+  document.addEventListener('visibilitychange',function(){if(!document.hidden&&N.offline){renderBar();renderSheet()}if(!document.hidden&&!N.offline&&ls(RESYNC)==='1'&&navigator.onLine){bgN=0;bgRetry()}});
+  if(!N.offline&&ls(RESYNC)==='1')setTimeout(function(){if(!N.offline&&navigator.onLine){bgN=0;bgRetry()}},2500);
   function tickLive(){
    try{
     var s=barState();
@@ -35866,9 +35854,7 @@ async function egDeleteGroup(id,ownerId){
    let ok=true;
    try{
     await idle();
-    /* close the stale server segment first: an import before it would be counted twice by the stop */
-     if(offTrans){const m=window.__f2sMainTimerState?.();if(m&&m.running){const r0=await call('read');if(r0&&r0.active_started_at&&Math.abs(Date.parse(r0.active_started_at)-(Date.now()-m.segment*1000))>4000){await call('stop');await idle();await call('start');await idle()}}offTrans=false}
-     if(localStorage.getItem(SETP_K)==='1'){const r=await window.__f2sServerSetToday(Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0)));if(!r)ok=false}
+    if(localStorage.getItem(SETP_K)==='1'){const r=await window.__f2sServerSetToday(Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0)));if(!r)ok=false}
     await idle();await poll();
     await idle();const row=await call('read');if(!row)ok=false;
     await idle();
@@ -35889,22 +35875,14 @@ async function egDeleteGroup(id,ownerId){
   window.__f2sServerVerify=async function(){
    try{
     if(window.f2sNet&&window.f2sNet.offline)return false;
-    await idle();const row=await call('read');if(!row)return false;
+    await idle();
+    if(offTrans){const m=window.__f2sMainTimerState?.();if(m&&m.running){const r0=await call('read');if(r0&&r0.active_started_at&&Math.abs(Date.parse(r0.active_started_at)-(Date.now()-m.segment*1000))>4000){await call('stop');await idle();await call('start');await idle()}}offTrans=false}
+    const row=await call('read');if(!row)return false;
     let lp=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
     if(lp>serverSeconds+1){await idle();const r=await call('import');if(!r)return false;await idle();if(!(await call('read')))return false}
     lp=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
     return serverSeconds+1>=lp&&!retryAction;
    }catch(e){return false}
-  };
-  /* Offline mode that crossed midnight: send an earlier day's total too (server import = GREATEST, never double counts). */
-  window.__f2sServerImportDay=async function(day,sec){
-   try{
-    if(window.f2sNet&&window.f2sNet.offline)return false;
-    sec=Math.max(0,Math.floor(Number(sec)||0));if(sec<=0)return true;
-    const {data,error}=await sb.rpc('f2s_shared_timer_action',{p_action:'import',p_date:String(day),p_import_seconds:sec});
-    if(error)throw error;
-    return !!(Array.isArray(data)?data[0]:data);
-   }catch(e){console.warn('[F2S import day]',day,e);return false}
   };
   window.__f2sServerResetToday=async function(){
   for(let i=0;i<30&&busy;i++)await new Promise(r=>setTimeout(r,150));
