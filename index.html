@@ -15,7 +15,7 @@
    - Can be switched on even with internet (Study Settings > Offline mode). Return to online mode syncs the study timer + all data. */
 (function(){
  if(window.f2sNet)return;
- var KEY='f2s_net_mode_local',RESYNC='f2s_net_mode_resync',SINCE='f2s_net_mode_since',BASE='f2s_net_mode_base',HOST='cqbxtjfwitbnwlnwxnrw.supabase.co',AUTH_KEY='sb-cqbxtjfwitbnwlnwxnrw-auth-token';
+ var KEY='f2s_net_mode_local',SINCE='f2s_net_mode_since',BASE='f2s_net_mode_base',HOST='cqbxtjfwitbnwlnwxnrw.supabase.co',AUTH_KEY='sb-cqbxtjfwitbnwlnwxnrw-auth-token';
  var N=window.f2sNet={offline:false};
  try{N.offline=localStorage.getItem(KEY)==='1'}catch(e){}
  try{document.documentElement.classList.toggle('f2s-offline',!!N.offline)}catch(e){}
@@ -24,7 +24,11 @@
  /* Offline mode: every server request fails instantly (so nothing hangs, nothing logs you out). Installed before the Supabase client is created. */
  if(_fetch)window.fetch=function(i,o){if(N.offline&&isHost(i))return Promise.reject(new TypeError('Failed to fetch'));return _fetch(i,o)};
  if(_WS){var W=function(url,p){if(N.offline&&isHost(url))url='wss://f2s-offline.invalid/';return p===undefined?new _WS(url):new _WS(url,p)};W.prototype=_WS.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(function(k){W[k]=_WS[k]});window.WebSocket=W}
- function cachedSession(){try{var raw=localStorage.getItem(AUTH_KEY);if(!raw)return null;var s=JSON.parse(raw);if(s&&s.currentSession)s=s.currentSession;return(s&&s.user&&s.access_token)?s:null}catch(e){return null}}
+ var BK='f2s_net_mode_session_backup';
+ function validS(s){return !!(s&&s.user&&s.access_token)}
+ function backupSession(s){try{if(validS(s)){var j=JSON.stringify(s);if(localStorage.getItem(BK)!==j)localStorage.setItem(BK,j)}}catch(e){}}
+ /* Saved sign-in: Supabase's own key first, then our own backup copy (removed only on an explicit Logout). */
+ function cachedSession(){try{var raw=localStorage.getItem(AUTH_KEY);if(raw){var s=JSON.parse(raw);if(s&&s.currentSession)s=s.currentSession;if(validS(s))return s}}catch(e){}try{var b=localStorage.getItem(BK);if(b){var t=JSON.parse(b);if(validS(t))return t}}catch(e){}return null}
  function netErr(e){return !!e&&(e.status===0||/fetch|network|load failed|timeout|retryable/i.test(String((e.name||'')+' '+(e.message||e))))}
  N.hasCachedSession=function(){return !!cachedSession()};
  N.managed=N.hasCachedSession;
@@ -37,12 +41,16 @@
  /* Keep the signed-in session when the server cannot be reached, so the login page never appears offline. */
  N.attach=function(client){
   var a=client&&client.auth;if(!a||a.__f2sNet)return;a.__f2sNet=true;
+  try{var _so=a.signOut.bind(a);a.signOut=function(){try{localStorage.removeItem(BK);localStorage.removeItem('f2s_net_mode_profile')}catch(e){}return _so.apply(null,arguments)}}catch(e){}
+  try{a.onAuthStateChange(function(ev,s){if(ev!=='SIGNED_OUT')backupSession(s)})}catch(e){}
+  try{backupSession(cachedSession())}catch(e){}
   var og=a.getSession.bind(a),ou=a.getUser.bind(a);
   a.getSession=function(){
    if(N.offline){var c0=cachedSession();if(c0)return Promise.resolve({data:{session:c0},error:null})}
    return Promise.resolve().then(function(){return og()}).then(function(r){
     if(r&&r.data&&r.data.session)return r;
     var c=cachedSession();if(c&&(!navigator.onLine||N.offline||netErr(r&&r.error)))return{data:{session:c},error:null};
+    if(navigator.onLine&&!N.offline&&!netErr(r&&r.error)){try{localStorage.removeItem(BK)}catch(e){}}
     return r;
    },function(err){var c=cachedSession();if(c&&(!navigator.onLine||netErr(err)))return{data:{session:c},error:null};throw err});
   };
@@ -65,6 +73,7 @@
  }
 
  /* ---------- helpers ---------- */
+ function safeReload(){try{var t=+sessionStorage.getItem('f2s_rl')||0;if(Date.now()-t<60000)return false;sessionStorage.setItem('f2s_rl',String(Date.now()))}catch(e){}location.reload();return true}
  function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}return null}
  function dayKey(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
  function studyNow(){try{var f=window.__f2sTodayStudyTotal;if(typeof f==='function')return Math.max(0,Math.floor(Number(f())||0));var g=window.__f2sGetStudyDayData&&window.__f2sGetStudyDayData(dayKey());return Math.max(0,Math.floor(Number(g&&g.studySeconds)||0))}catch(e){return 0}}
@@ -125,7 +134,7 @@
  /* Sync did not finish: keep retrying quietly in the background until the server confirms. */
  function bgRetry(){
   clearTimeout(bgT);if(N.offline||bgN>=8)return;
-  bgT=setTimeout(function(){bgN++;refreshAuth().then(syncOnce).then(function(ok){if(ok){bgN=0;ls(RESYNC,null);repaint();toast('All synced \u00B7 today '+hms(studyNow()),'ok')}else bgRetry()})},bgN<3?4000:15000);
+  bgT=setTimeout(function(){bgN++;syncOnce().then(function(ok){if(ok){bgN=0;repaint()}else bgRetry()})},bgN<3?5000:15000);
  }
  N.goOnline=function(){
   if(busy)return Promise.resolve(false);
@@ -133,13 +142,12 @@
   return N.probe(6000).then(function(ok){
    if(!ok){busy=false;phase='fail';failMsg='No internet connection yet';renderBar();renderSheet();toast('Still no internet connection','warn');clearTimeout(pulseT);pulseT=setTimeout(function(){phase='';renderBar();renderSheet()},5000);return false}
    var studied=N.studiedOffline();
-   N.setOffline(false);ls(RESYNC,'1');toast('Back online \u00B7 syncing your study\u2026','ok');
+   N.setOffline(false);toast('Back online \u00B7 syncing your study\u2026','ok');
    return refreshAuth().then(function(){return syncAll(0)}).then(function(saved){
-    if(saved)ls(RESYNC,null);
     busy=false;phase=saved?'done':'partial';renderBar();renderSheet();refreshRows();
     clearTimeout(pulseT);pulseT=setTimeout(function(){if(phase==='done'||phase==='partial'){phase='';renderSheet()}},3500);
     repaint();
-    toast(saved?('All synced \u00B7 today '+hms(studyNow())+(studied>=1?' \u00B7 '+hms(studied)+' offline study saved':'')):'Back online \u00B7 finishing sync in the background',saved?'ok':'warn');
+    toast(saved?('All synced'+(studied>=1?' \u00B7 '+hms(studied)+' of offline study saved':'')):'Back online \u00B7 finishing sync in the background',saved?'ok':'warn');
     if(!saved)bgRetry();
     return true;
    });
@@ -177,7 +185,7 @@
  '#f2sNetBar.fail{border-color:rgba(229,128,111,.5)}#f2sNetBar.fail .ni{background:rgba(229,128,111,.14);color:var(--nr)}',
  '#f2sNetBar.pulse .ni:after{content:"";position:absolute;inset:-1px;border-radius:14px;border:2px solid var(--nt);animation:f2sNetPulse 1.4s ease-out 3}',
  'html.f2s-offline #f2sInlineDefaultRoom{display:none!important}',
-  '@keyframes f2sNetSpin{to{transform:rotate(360deg)}}@keyframes f2sNetPulse{from{opacity:.9;transform:scale(1)}to{opacity:0;transform:scale(1.35)}}',
+ '@keyframes f2sNetSpin{to{transform:rotate(360deg)}}@keyframes f2sNetPulse{from{opacity:.9;transform:scale(1)}to{opacity:0;transform:scale(1.35)}}',
  '@media(min-width:1000px){#f2sNetBar{bottom:22px}}',
  /* sheet */
  '#f2sNetDlg{position:fixed;inset:0;z-index:2147483200;display:flex;align-items:flex-end;justify-content:center;background:rgba(2,6,4,.66);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;transition:opacity .2s;color:#e6efe9}',
@@ -318,7 +326,7 @@
      if(!ov||ovKind!=='neterr')return;rb.disabled=false;rb.textContent='Try again';
      if(!ok){if(m)m.textContent='Still no internet connection. Try again or continue offline.';return}
      var boot2=fromBoot||!window.supabase;closeOv(false);
-     if(boot2){location.reload();return}
+     if(boot2&&safeReload())return;
      var p=window.__f2sCloudResync?window.__f2sCloudResync():null,q=window.__f2sServerSyncNow?window.__f2sServerSyncNow():null;
      Promise.all([safe(p),safe(q)]).then(function(){try{window.dispatchEvent(new Event('online'))}catch(e){}toast('Back online','ok')});
     });
@@ -370,13 +378,12 @@
   });
   window.addEventListener('online',function(){
    if(N.offline){renderBar();renderSheet();pulse();toast('Internet is back \u00B7 tap \u201CGo online\u201D to sync','ok');return}
-   if(shown){var b=fromBoot;closeOv(false);if(b){location.reload();return}}
+   if(shown){var b=fromBoot;closeOv(false);if(b&&safeReload())return}
    refreshRows();
    /* connection came back without offline mode: push the study timer + data right away */
    setTimeout(function(){try{window.__f2sServerSyncNow&&window.__f2sServerSyncNow()}catch(e){}},1200);
   });
-  document.addEventListener('visibilitychange',function(){if(!document.hidden&&N.offline){renderBar();renderSheet()}if(!document.hidden&&!N.offline&&ls(RESYNC)==='1'&&navigator.onLine){bgN=0;bgRetry()}});
-  if(!N.offline&&ls(RESYNC)==='1')setTimeout(function(){if(!N.offline&&navigator.onLine){bgN=0;bgRetry()}},2500);
+  document.addEventListener('visibilitychange',function(){if(!document.hidden&&N.offline){renderBar();renderSheet()}});
   function tickLive(){
    try{
     var s=barState();
@@ -15534,8 +15541,8 @@ body.f2s-challenge-open{overflow:hidden}body.f2s-challenge-open #root{visibility
  }
 
 async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap"><div class="f2s-ch-top"><div class="f2s-ch-brand"><div class="f2s-ch-mark f2s-shared-brand-mark"><img src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><b>FAJR TO SUCCESS</b><small>SECURE PASSWORD RECOVERY</small></div></div></div><section class="f2s-ch-login"><div class="f2s-ch-kicker">PASSWORD RESET</div><h1>Choose a new password</h1><p>Enter a new password for your F2Sian account. Open this page from the secure reset link sent to your Gmail.</p><form id="chRecoveryForm" class="f2s-ch-login-form"><label class="f2s-ch-field">New password<input name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label><label class="f2s-ch-field">Confirm new password<input name="confirm" type="password" minlength="8" autocomplete="new-password" required placeholder="Re-enter password"></label><button class="f2s-ch-btn primary" type="submit">Save new password →</button></form><p id="chRecoveryStatus" class="f2s-ch-note" role="status"></p></section></div>`; $('chRecoveryForm').onsubmit=async e=>{e.preventDefault();const d=new FormData(e.currentTarget),pw=String(d.get('password')||''),confirmPw=String(d.get('confirm')||''),out=$('chRecoveryStatus');if(pw.length<8){out.textContent='Use at least 8 characters.';return}if(pw!==confirmPw){out.textContent='Passwords do not match.';return}const btn=e.currentTarget.querySelector('button[type=submit]');btn.disabled=true;try{const q=await window.f2sSupabase.auth.updateUser({password:pw});if(q.error)throw q.error;out.textContent='Password updated successfully. You can now use your new password to sign in.';setTimeout(async()=>{await window.f2sSupabase.auth.signOut();authMode='signin';renderLogin()},1200)}catch(err){out.textContent='Password update failed: '+(err.message||err)}finally{btn.disabled=false}}}
- async function fetchMemberProfile(){if(!window.f2sSupabase)return null;const {data:{user}}=await window.f2sSupabase.auth.getUser();authUser=user||null;if(!authUser)return null;let q=await window.f2sSupabase.from('f2s_member_profiles').select('user_id,display_name,full_name,group_name,f2s_id,verified,created_at,updated_at,bio,institution,subject,bio_public,institution_public,subject_public').eq('user_id',authUser.id).maybeSingle();if(q.error&&/bio|institution|subject/i.test(String(q.error.message||'')))q=await window.f2sSupabase.from('f2s_member_profiles').select('user_id,display_name,full_name,group_name,f2s_id,verified,created_at,updated_at').eq('user_id',authUser.id).maybeSingle();if(q.error)throw q.error;memberProfile=q.data||null;if(memberProfile){state.profile={name:memberProfile.display_name||'',fullName:memberProfile.full_name||'',id:memberProfile.f2s_id||'',group:memberProfile.group_name||'F2sians'};state.loggedIn=true;save()}else{/* Preserve the current local profile/session UI during a transient or mismatched profile lookup; do not force the onboarding screen here. */if(authUser){state.loggedIn=!!state.loggedIn;}}return memberProfile}
- async function f2sLogoutAccount(){if(!await f2sConfirm('Log out of your F2S account on this device? You can sign in again with your registered email and password.'))return;try{if(window.f2sSupabase?.auth){const r=await window.f2sSupabase.auth.signOut({scope:'local'});if(r.error)throw r.error}}catch(err){toast('Logout failed: '+(err.message||err));return}memberProfile=null;authUser=null;state={...defaultState,profile:{...defaultState.profile},days:{},challenges:[{id:'current-default',kind:'current',...defaultState.challenge},{id:'gold-default',kind:'locked',...defaultState.challenge2,unlockStreak:15}],challengeRecords:{},joinedChallengeIds:[],activeChallengeId:null};save();try{feedProfile=null;feedUserId=null;feedLastSync=0}catch(e){}shell.classList.remove('show');document.body.classList.remove('f2s-challenge-open');history.pushState({f2sType:'page',f2sPage:'home'},'','#/home');window.__f2sCurrentPage='home';window.dispatchEvent(new PopStateEvent('popstate',{state:{f2sType:'page',f2sPage:'home'}}));updateNav();toast('You have been logged out.');}
+ async function fetchMemberProfile(){if(!window.f2sSupabase)return null;const {data:{user}}=await window.f2sSupabase.auth.getUser();authUser=user||null;if(!authUser)return null;let q=await window.f2sSupabase.from('f2s_member_profiles').select('user_id,display_name,full_name,group_name,f2s_id,verified,created_at,updated_at,bio,institution,subject,bio_public,institution_public,subject_public').eq('user_id',authUser.id).maybeSingle();if(q.error&&/bio|institution|subject/i.test(String(q.error.message||'')))q=await window.f2sSupabase.from('f2s_member_profiles').select('user_id,display_name,full_name,group_name,f2s_id,verified,created_at,updated_at').eq('user_id',authUser.id).maybeSingle();if(q.error)throw q.error;memberProfile=q.data||null;if(memberProfile){try{localStorage.setItem('f2s_net_mode_profile',JSON.stringify(memberProfile))}catch(e){}state.profile={name:memberProfile.display_name||'',fullName:memberProfile.full_name||'',id:memberProfile.f2s_id||'',group:memberProfile.group_name||'F2sians'};state.loggedIn=true;save()}else{/* Preserve the current local profile/session UI during a transient or mismatched profile lookup; do not force the onboarding screen here. */if(authUser){state.loggedIn=!!state.loggedIn;}}return memberProfile}
+ async function f2sLogoutAccount(){if(!await f2sConfirm('Log out of your F2S account on this device? You can sign in again with your registered email and password.'))return;try{if(window.f2sSupabase?.auth){const r=await window.f2sSupabase.auth.signOut({scope:'local'});if(r.error)throw r.error}}catch(err){toast('Logout failed: '+(err.message||err));return}try{localStorage.removeItem('f2s_net_mode_profile')}catch(e){}memberProfile=null;authUser=null;state={...defaultState,profile:{...defaultState.profile},days:{},challenges:[{id:'current-default',kind:'current',...defaultState.challenge},{id:'gold-default',kind:'locked',...defaultState.challenge2,unlockStreak:15}],challengeRecords:{},joinedChallengeIds:[],activeChallengeId:null};save();try{feedProfile=null;feedUserId=null;feedLastSync=0}catch(e){}shell.classList.remove('show');document.body.classList.remove('f2s-challenge-open');history.pushState({f2sType:'page',f2sPage:'home'},'','#/home');window.__f2sCurrentPage='home';window.dispatchEvent(new PopStateEvent('popstate',{state:{f2sType:'page',f2sPage:'home'}}));updateNav();toast('You have been logged out.');}
  window.f2sLogoutAccount=f2sLogoutAccount;
  function renderLogin(mode='signin'){
   authMode=mode;
@@ -17019,7 +17026,10 @@ May Allah make this journey beneficial for both of us. Please remember me in you
  // Keep the navigation visible on every website page, but never show the old floating APK CTA.
  const originalApk=$('f2sApkInstallBtn');if(originalApk){originalApk.style.display='none';originalApk.setAttribute('aria-hidden','true')}
  function renderPasswordRecovery(){shell.classList.add('show');document.body.classList.add('f2s-challenge-open');shell.innerHTML=`<div class="f2s-ch-wrap"><div class="f2s-ch-top"><div class="f2s-ch-brand"><div class="f2s-ch-mark f2s-shared-brand-mark"><img src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><b>FAJR TO SUCCESS</b><small>ACCOUNT SECURITY</small></div></div></div><section class="f2s-ch-login"><div class="f2s-ch-kicker">PASSWORD RECOVERY</div><h1>Set a new password</h1><p>Choose a new password for your F2S account.</p><form id="chRecoveryForm" class="f2s-ch-login-form"><label class="f2s-ch-field">New password<input name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label><label class="f2s-ch-field">Confirm new password<input name="confirm" type="password" minlength="8" autocomplete="new-password" required placeholder="Enter it again"></label><button class="f2s-ch-btn primary" type="submit">Update password</button></form><p id="chRecoveryStatus" class="f2s-ch-note" role="status"></p></section></div>`;$('chRecoveryForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),password=String(f.get('password')||''),confirmPassword=String(f.get('confirm')||''),status=$('chRecoveryStatus'),btn=e.currentTarget.querySelector('button[type=submit]');if(password!==confirmPassword){status.textContent='Passwords do not match.';return}btn.disabled=true;try{const q=await window.f2sSupabase.auth.updateUser({password});if(q.error)throw q.error;status.textContent='Password updated successfully. Opening your F2S account…';await fetchMemberProfile();setTimeout(()=>{state.loggedIn=!!memberProfile;showRoute('challenge')},700)}catch(err){status.textContent='Could not update password: '+(err.message||err)}finally{btn.disabled=false}}}
- if(window.f2sSupabase){window.f2sSupabase.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY')setTimeout(renderPasswordRecovery,0)});/* hash-based duplicate recovery trigger removed — onAuthStateChange handles it */window.f2sSupabase.auth.getSession().then(async r=>{if(r.data?.session){try{await fetchMemberProfile()}catch(e){console.warn('[F2S] Profile load:',e.message)}if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}else if(window.f2sNet&&window.f2sNet.hasCachedSession()&&(window.f2sNet.offline||!navigator.onLine)){/* offline: keep the saved sign-in */if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}else{state.loggedIn=false;state.profile={...defaultState.profile};memberProfile=null;authUser=null;save();if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}updateNav();f2sAuthDone()}).catch(()=>{if(!(window.f2sNet&&window.f2sNet.hasCachedSession()))state.loggedIn=false;if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage());updateNav();f2sAuthDone()})}else{if(!(window.f2sNet&&window.f2sNet.hasCachedSession()))state.loggedIn=false;if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage());f2sAuthDone()}updateNav();
+ if(window.f2sSupabase){window.f2sSupabase.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY')setTimeout(renderPasswordRecovery,0)});/* hash-based duplicate recovery trigger removed — onAuthStateChange handles it */window.f2sSupabase.auth.getSession().then(async r=>{if(r.data?.session){let _pe=null;try{await fetchMemberProfile()}catch(e){_pe=e;console.warn('[F2S] Profile load:',e.message)}
+  /* Profile could not be loaded (no internet) but a saved sign-in exists: stay signed in, using the last saved profile. */
+  if(_pe&&!memberProfile&&r.data.session.user&&(!navigator.onLine||(window.f2sNet&&window.f2sNet.offline)||/fetch|network|load failed|timeout/i.test(String(_pe.message||_pe)))){authUser=r.data.session.user;try{const c=JSON.parse(localStorage.getItem('f2s_net_mode_profile')||'null');if(c&&c.user_id===authUser.id){memberProfile=c;state.profile={name:c.display_name||'',fullName:c.full_name||'',id:c.f2s_id||'',group:c.group_name||'F2sians'}}}catch(e){}if(!state.loggedIn){state.loggedIn=true;save()}}
+  if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}else if(window.f2sNet&&window.f2sNet.hasCachedSession()&&(window.f2sNet.offline||!navigator.onLine)){/* offline: keep the saved sign-in */if(!state.loggedIn){state.loggedIn=true;save()}if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}else{state.loggedIn=false;state.profile={...defaultState.profile};memberProfile=null;authUser=null;save();if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}updateNav();f2sAuthDone()}).catch(()=>{if(!(window.f2sNet&&window.f2sNet.hasCachedSession()))state.loggedIn=false;if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage());updateNav();f2sAuthDone()})}else{if(!(window.f2sNet&&window.f2sNet.hasCachedSession()))state.loggedIn=false;if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage());f2sAuthDone()}updateNav();
  // Expire a cycle at the date boundary even if the Challenge page stays open.
  const checkChallengeExpiry=()=>{if(expireChallengeCycleIfNeeded()&&state.loggedIn&&currentPage()==='challenge')renderDashboard()};
  window.addEventListener('focus',checkChallengeExpiry);
@@ -17451,6 +17461,8 @@ May Allah make this journey beneficial for both of us. Please remember me in you
         if(pendingKeys.has(row.state_key) && row.state_key!=='f2s_study_system_v1'){ dirtyAfterMerge.push(row.state_key); return; }
         try{
           let val=row.state_value;
+          /* A session exists here, so this device IS signed in: never let a cloud copy of the challenge state switch it back to signed-out. */
+          if(row.state_key==='f2s_challenge_demo_v1'&&val&&typeof val==='object'){try{const l=JSON.parse(localStorage.getItem(row.state_key)||'null');val={...val,loggedIn:true};if(l&&l.profile&&l.profile.name&&!(val.profile&&val.profile.name))val.profile=l.profile}catch(e){val={...val,loggedIn:true}}}
           if(row.state_key==='f2s_study_system_v1'){
             const loc=JSON.parse(localStorage.getItem(row.state_key)||'null');
             if(loc&&typeof loc==='object'&&val&&typeof val==='object'){
@@ -35553,7 +35565,7 @@ async function egDeleteGroup(id,ownerId){
   if(old){try{sb?.removeChannel(old)}catch(_){}}
  }
  async function connect(R){
-  const sb=window.f2sSupabase;if(!sb||R.channel||R.connecting||R.destroyed)return;if(window.f2sNet&&window.f2sNet.offline)return;R.connecting=true;
+  const sb=window.f2sSupabase;if(!sb||R.channel||R.connecting||R.destroyed)return;R.connecting=true;
   try{
    const u=await ensureUser();if(!u)return;
    await loadRoster(R);
@@ -35706,12 +35718,6 @@ async function egDeleteGroup(id,ownerId){
  dotsEl.addEventListener('click',e=>{const b=e.target.closest('.f2s-inline-dot');if(!b)return;strip.scrollTo({left:Number(b.dataset.i)*strip.clientWidth,behavior:'smooth'})});
 
  function timerVisibility(){
-  /* Offline mode: the live study room is hidden and disconnected. Back online (timer running) it opens again by itself. */
-  if(window.f2sNet&&window.f2sNet.offline){
-   if(!box.hidden)box.hidden=true;
-   rooms.forEach(R=>{if(R.channel||R.connected)teardown(R);if(R.host.childElementCount)R.host.replaceChildren()});
-   lastRunning=null;return;
-  }
   const mt=window.__f2sMainTimerState?.()||{},running=!!mt.running||!!window.__f2sPrayerActivityActive;
   if(box.hidden===running){box.hidden=!running;if(running)restoreActive()}
   if(running){rooms.forEach(R=>{if(!R.channel&&!R.connecting)connect(R)})}
@@ -35747,7 +35753,6 @@ async function egDeleteGroup(id,ownerId){
  setInterval(()=>{if(!box.hidden&&user)rooms.forEach(R=>loadRoster(R))},300000);
  document.addEventListener('visibilitychange',()=>{timerVisibility();if(!document.hidden)revive()});
  window.addEventListener('online',()=>{if(!box.hidden)revive()});
- window.addEventListener('f2s:net-mode',()=>{try{timerVisibility()}catch(_){}});
  window.addEventListener('focus',()=>{if(!box.hidden)revive()});
  timerVisibility();
 })();
@@ -35780,9 +35785,6 @@ async function egDeleteGroup(id,ownerId){
  window.__f2sLegacyTodayStudyTotal=()=>Math.max(0,Number(legacyTotal?.())||0);
  const fmt=n=>{n=Math.max(0,Math.floor(Number(n)||0));return String(Math.floor(n/3600)).padStart(2,'0')+':'+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')};
  let authFail=false;
-  /* offline pause/resume cannot reach the server; remember it so the stale server segment is closed and a fresh one opened when back online */
-  let offTrans=false,offPrev=null;
-  setInterval(()=>{try{if(window.f2sNet&&window.f2sNet.offline){const m=window.__f2sMainTimerState?.();if(!m)return;const r=!!m.running;if(offPrev===null)offPrev=r;else if(offPrev!==r){offPrev=r;offTrans=true}}else offPrev=null}catch(_){}},400);
   /* A token that expired while offline is refreshed once and the call repeated. */
   async function call(action){const r=await callOnce(action);if(r===null&&authFail){authFail=false;try{await sb.auth.refreshSession()}catch(_){}return await callOnce(action)}return r}
   async function callOnce(action){
@@ -35875,9 +35877,7 @@ async function egDeleteGroup(id,ownerId){
   window.__f2sServerVerify=async function(){
    try{
     if(window.f2sNet&&window.f2sNet.offline)return false;
-    await idle();
-    if(offTrans){const m=window.__f2sMainTimerState?.();if(m&&m.running){const r0=await call('read');if(r0&&r0.active_started_at&&Math.abs(Date.parse(r0.active_started_at)-(Date.now()-m.segment*1000))>4000){await call('stop');await idle();await call('start');await idle()}}offTrans=false}
-    const row=await call('read');if(!row)return false;
+    await idle();const row=await call('read');if(!row)return false;
     let lp=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
     if(lp>serverSeconds+1){await idle();const r=await call('import');if(!r)return false;await idle();if(!(await call('read')))return false}
     lp=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
