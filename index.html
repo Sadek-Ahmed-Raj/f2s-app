@@ -30089,6 +30089,37 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
 
  let studyCalendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1);
  let studyCalendarSelected=today();
+ /* Previous-day study totals from the server (same f2s_read_daily_timers RPC that Group / Profile Statistics uses),
+    so Study > Statistics shows old records even when they are not in this device's local data.sessions. */
+ const serverDayCache={},serverDayMeta={},serverDayTried=new Set();let serverDayBusy=false;
+ const myServerUid=()=>String(window.__f2sAuthUserId||window.__f2sCurrentUser?.id||window.__f2sUser?.id||'');
+ const serverDaySecs=k=>k<today()?(Number(serverDayCache[k])||0):0;
+ async function ensureServerHistory(){
+  if(serverDayBusy)return;
+  const sbc=window.f2sSupabase,uid=myServerUid();if(!sbc||!uid)return;
+  const y=studyCalendarMonth.getFullYear(),m=studyCalendarMonth.getMonth(),dim=new Date(y,m+1,0).getDate(),t=today();
+  const need=[];for(let d=1;d<=dim;d++){const k=studyCalendarKey(y,m,d);if(k<t&&!(k in serverDayCache)&&!serverDayTried.has(uid+k))need.push(k)}
+  if(studyCalendarSelected<t&&!(studyCalendarSelected in serverDayCache)&&!serverDayTried.has(uid+studyCalendarSelected)&&!need.includes(studyCalendarSelected))need.push(studyCalendarSelected);
+  if(!need.length)return;
+  serverDayBusy=true;let changed=false;
+  try{
+   await Promise.all(need.map(async k=>{
+    serverDayTried.add(uid+k);
+    try{const r=await sbc.rpc('f2s_read_daily_timers',{p_date:k});if(r.error)throw r.error;
+     const row=(Array.isArray(r.data)?r.data:[]).find(x=>x&&String(x.user_id)===uid);
+     const v=row?Math.max(Number(row.completed_seconds)||0,Number(row.live_total_seconds)||0):0;
+     const ms=x=>{if(x==null||x==='')return 0;if(typeof x==='number')return x>1e12?x:0;const t=Date.parse(x);return Number.isFinite(t)?t:0};
+     if(row){const pick=(re,ex)=>{for(const key of Object.keys(row)){if(re.test(key)&&!(ex&&ex.test(key))){const v=row[key];if(v!=null&&v!==''&&v!==0&&v!=='0')return v}}return null};
+      const tms=v=>{if(v==null)return 0;if(typeof v==='number')return v>1e12?v:(v>1e9?v*1000:0);if(/^\d+(\.\d+)?$/.test(String(v)))return tms(Number(v));const t=Date.parse(v);return Number.isFinite(t)?t:0};
+      window.__f2sDayRowKeys=Object.keys(row);
+      serverDayMeta[k]={first:tms(pick(/first|^start|started|begin/i,/active|live|second|total|complet|last|max/i)),last:tms(pick(/last|^end|stopp|finish/i,/active|live|second|total|complet|start|max/i)),max:Math.max(0,Number(pick(/max/i))||0)}}
+     serverDayCache[k]=v;if(v>0)changed=true}
+    catch(e){serverDayTried.delete(uid+k)}
+   }));
+  }finally{serverDayBusy=false}
+  if(changed){try{render()}catch(_){}}
+ }
+ window.addEventListener('f2s:cloud-ready',()=>{serverDayTried.clear();setTimeout(()=>{try{ensureServerHistory()}catch(_){}},800)});
  const studyCalendarKey=(y,m,d)=>`${y}-${pad(m+1)}-${pad(d)}`;
  const studyCalendarDurationLabel=seconds=>`${Math.floor(seconds/3600)}:${pad(Math.floor(seconds%3600/60))}`;
  function renderStudyCalendar(){
@@ -30100,6 +30131,8 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   data.sessions.forEach(s=>{if(!s.date)return;daily[s.date]=(daily[s.date]||0)+Math.max(0,Number(s.seconds)||0)});
   const liveSeconds=elapsed+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0)+serverExtra();
   if(liveSeconds)daily[today()]=(daily[today()]||0)+liveSeconds;
+  Object.keys(serverDayCache).forEach(k=>{const v=serverDaySecs(k);if(v>(daily[k]||0))daily[k]=v});
+  try{ensureServerHistory()}catch(_){}
   const firstOffset=(new Date(year,month,1).getDay()+6)%7;
   const daysInMonth=new Date(year,month+1,0).getDate();
   const daysInPrev=new Date(year,month,0).getDate();
@@ -30158,13 +30191,13 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   const plannerItems=data.tasks.map((item,index)=>({...item,_index:index})).filter(t=>t.date===plannerDate);
   $('f2ssPlans').innerHTML=plannerItems.length?`<div class="f2ss-plan-date">${new Date(plannerDate+'T12:00:00').toLocaleDateString([], {weekday:'long',month:'short',day:'numeric',year:'numeric'})}</div>${plannerItems.map(item=>`<div class="f2ss-plan-row ${item.source==='todo'?'f2ss-planner-todo':''}"><span><small class="f2ss-planner-kind">${item.source==='planner'?'PLANNED':'TO-DO'}</small>${escapeHtml(item.text)}${taskMeta(item)}${(item.subTasks||[]).length?`<small class="f2ss-planner-subcount">${item.subTasks.length} subtask${item.subTasks.length===1?'':'s'}</small>`:''}</span><small class="f2ss-planner-status">${item.done?'COMPLETED':'TASK'}</small><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" data-plan-menu="${item._index}" aria-label="Planner task options">⋮</button><div class="f2ss-task-menu-pop" data-plan-pop="${item._index}"><button type="button" data-plan-edit="${item._index}">Edit task</button><button type="button" data-plan-remove="${item._index}">Remove task</button></div></div></div>`).join('')}`:'<div class="f2ss-empty">No tasks scheduled for this date. Choose another date or tap ＋ to add a task.</div>';
   const statsDate=studyCalendarSelected,statsDateObj=new Date(statsDate+'T12:00:00'),statsDateLabel=statsDateObj.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric',year:'numeric'});
-  const selectedStudySecs=totalFor(x=>x.date===statsDate)+(statsDate===today()?live+serverExtra():0);
+  const selectedStudySecs=Math.max(totalFor(x=>x.date===statsDate)+(statsDate===today()?live+serverExtra():0),serverDaySecs(statsDate));
   const selectedGoal=goalForCheckin(checkinStore[statsDate]||{}),selectedGoalPct=Math.min(100,Math.floor(selectedStudySecs/selectedGoal*100));
   const selectedTasks=data.tasks.filter(x=>x.date===statsDate),selectedTasksDone=selectedTasks.filter(x=>x.done).length,selectedTasksPct=selectedTasks.length?Math.floor(selectedTasksDone/selectedTasks.length*100):0;
   const selectedSessions=data.sessions.map((x,_index)=>({...x,_index})).filter(x=>x.date===statsDate).reverse();
 
   const reportSessions=selectedSessions.slice().reverse();
-  const reportTotal=reportSessions.reduce((sum,s)=>sum+Math.max(0,Number(s.seconds)||0),0)+(statsDate===today()?live+serverExtra():0);
+  const reportTotal=Math.max(reportSessions.reduce((sum,s)=>sum+Math.max(0,Number(s.seconds)||0),0)+(statsDate===today()?live+serverExtra():0),serverDaySecs(statsDate));
   const reportMax=Math.max(reportSessions.reduce((max,s)=>Math.max(max,sessMax(s)),0),(statsDate===today()&&running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0),(statsDate===today()?pausedSegs.reduce((m,g)=>Math.max(m,Number(g.seconds)||0),0):0));
   const reportTimes=reportSessions.map(s=>{const end=Number(s.at)||0,duration=Math.max(0,Number(s.seconds)||0)*1000,start=Number(s.startedAt)||end-duration;return {start,end:end||start+duration,seconds:duration/1000,subject:s.subject||'Focused study',color:s.color||taskColorForSubject(s.subject||'Focused study',statsDate)||''}});
   if(statsDate===today())pausedSegs.forEach(g=>reportTimes.push({start:Number(g.start),end:Number(g.end),seconds:Number(g.seconds)||0,subject:g.subject||'Focused study',color:g.color||taskColorForSubject(g.subject||'Focused study',statsDate)||''}));
@@ -30228,9 +30261,10 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   const reportFmt=ms=>ms?new Date(ms).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'—';
   $('f2ssReportDate').textContent=statsDateObj.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});
   $('f2ssReportTotal').textContent=`${Math.floor(reportTotal/3600)}:${pad(Math.floor(reportTotal%3600/60))}:${pad(Math.floor(reportTotal%60))}`;
-  $('f2ssReportMax').textContent=`${Math.floor(reportMax/3600)}:${pad(Math.floor(reportMax%3600/60))}:${pad(Math.floor(reportMax%60))}`;
-  $('f2ssReportStart').textContent=reportTimes.length?reportFmt(reportTimes[0].start):'—';
-  $('f2ssReportEnd').textContent=reportTimes.length?reportFmt(reportTimes.reduce((max,x)=>Math.max(max,x.end),0)):'—';
+  const __pm=(statsDate<today()&&!reportTimes.length)?(serverDayMeta[statsDate]||{}):{},__rm=reportMax||__pm.max||0;
+  $('f2ssReportMax').textContent=`${Math.floor(__rm/3600)}:${pad(Math.floor(__rm%3600/60))}:${pad(Math.floor(__rm%60))}`;
+  $('f2ssReportStart').textContent=reportTimes.length?reportFmt(reportTimes[0].start):(__pm.first?reportFmt(__pm.first):'—');
+  $('f2ssReportEnd').textContent=reportTimes.length?reportFmt(reportTimes.reduce((max,x)=>Math.max(max,x.end),0)):(__pm.last?reportFmt(__pm.last):'—');
   const hourly=Array(24).fill(0);
   reportTimes.forEach(s=>{
     let cursor=s.start,remaining=Math.max(0,s.seconds);
@@ -30246,12 +30280,14 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   const maxHour=Math.max(1,...hourly);
   $('f2ssReportHours').innerHTML=hourly.map((v,i)=>`<div class="f2ss-hour-bar ${v?'active':''}" style="height:${Math.max(2,v/maxHour*100)}%" title="${pad(i)}:00 · ${Math.round(v)} min"></div>`).join('');
   const subjects={};reportSessions.forEach(s=>{const key=String(s.subject||'Focused study');subjects[key]=(subjects[key]||0)+Math.max(0,Number(s.seconds)||0)});
+  const __pastGap=statsDate<today()?Math.max(0,serverDaySecs(statsDate)-reportSessions.reduce((a,s)=>a+Math.max(0,Number(s.seconds)||0),0)):0;
+  if(__pastGap>=60)subjects['Synced from your account']=(subjects['Synced from your account']||0)+__pastGap;
   if(statsDate===today()&&running){const key=activeTaskText||'Focused study';subjects[key]=(subjects[key]||0)+Math.max(0,Math.floor((Date.now()-startedAt)/1000))}
   const palette=['#78c681','#08705d','#66b8ae','#b5c4bb','#8ca2a0','#d1ad72','#8d9bce'];
   const subjectRows=Object.entries(subjects).sort((a,b)=>b[1]-a[1]);
   let angle=0;const subjectStops=subjectRows.map(([name,seconds],i)=>{const start=angle;angle+=reportTotal?seconds/reportTotal*360:0;const savedColor=reportSessions.find(x=>x.subject===name&&x.color)?.color||taskColorForSubject(name,statsDate);return `${savedColor||palette[i%palette.length]} ${start}deg ${angle}deg`});
   $('f2ssSubjectDonut').style.background=subjectRows.length?`conic-gradient(${subjectStops.join(',')})`:'conic-gradient(#39443d 0deg 360deg)';
-  $('f2ssSubjectCenter').textContent=String(reportSessions.length+(statsDate===today()&&running?1:0));
+  $('f2ssSubjectCenter').textContent=String(reportSessions.length+(statsDate===today()&&running?1:0)+(__pastGap>=60?1:0));
   $('f2ssSubjectLegend').innerHTML=subjectRows.length?subjectRows.map(([name,seconds],i)=>`<div class="f2ss-legend-row"><i class="f2ss-legend-dot" style="background:${reportSessions.find(x=>x.subject===name&&x.color)?.color||taskColorForSubject(name,statsDate)||palette[i%palette.length]}"></i><span class="f2ss-legend-name">${escapeHtml(name)}</span><span class="f2ss-legend-value">${short(seconds)} · ${reportTotal?Math.round(seconds/reportTotal*100):0}%</span></div>`).join(''):'<div class="f2ss-empty">No subject data for this date.</div>';
   const goalPercent=Math.min(100,Math.round(reportTotal/selectedGoal*100)),remainingGoal=Math.max(0,selectedGoal-reportTotal);
   $('f2ssGoalDonut').style.background=`conic-gradient(#08705d 0deg ${goalPercent*3.6}deg,#a8a8a8 ${goalPercent*3.6}deg 360deg)`;
@@ -30260,13 +30296,15 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
 
   $('f2ssSelectedDateLabel').textContent=statsDate===today()?'Today · '+statsDateLabel:statsDateLabel;
   $('f2ssStatToday').textContent=short(selectedStudySecs);$('f2ssStatWeek').textContent=goalLabel(selectedGoal);$('f2ssGoalCaption').textContent=(selectedGoal/3600)+'-hour target';
-  const __unsavedOn=statsDate===today()&&(pausedSegs.length>0||elapsed>0||running),__srvExtra=statsDate===today()?serverExtra():0;$('f2ssStatSessions').textContent=selectedSessions.length+(__unsavedOn?1:0)+(__srvExtra>0?1:0);$('f2ssStatTasks').textContent=selectedTasksDone+'/'+selectedTasks.length;
+  const __unsavedOn=statsDate===today()&&(pausedSegs.length>0||elapsed>0||running),__srvExtra=statsDate===today()?serverExtra():0;$('f2ssStatSessions').textContent=selectedSessions.length+(__unsavedOn?1:0)+(__srvExtra>0?1:0)+(__pastGap>=60?1:0);$('f2ssStatTasks').textContent=selectedTasksDone+'/'+selectedTasks.length;
   $('f2ssSelectedGoalPct').textContent=selectedGoalPct+'%';$('f2ssSelectedGoalFill').style.width=selectedGoalPct+'%';
   $('f2ssSelectedTaskPct').textContent=selectedTasksPct+'%';$('f2ssSelectedTaskFill').style.width=selectedTasksPct+'%';
   $('f2ssSessionsDateLabel').textContent=statsDateLabel.toUpperCase();
   {const b=$('f2ssDeleteTodayAll');if(b){const n=statsDate===today()?selectedSessions.length+((pausedSegs.length>0||elapsed>0||running||serverExtra()>0)?1:0):0;b.hidden=!n;if(n)b.textContent='🗑 Delete all today\'s study time'}}
   const __rowU=__unsavedOn?`<div class="f2ss-session"><div class="f2ss-session-main"><b>Current session · not saved yet</b><small>${running?'Running now':'Paused'} · press ■ to save it to the log</small></div><strong>${short(current())}</strong></div>`:'';
-  const __rowS=__srvExtra>0?`<div class="f2ss-session"><div class="f2ss-session-main"><b>Synced from your account</b><small>Study time recorded on another device or the server</small></div><strong>${short(__srvExtra)}</strong><button type="button" class="f2ss-btn subtle" data-synced-remove="1" style="margin-left:10px">Remove</button></div>`:'';
+  const __rowS0=__srvExtra>0?`<div class="f2ss-session"><div class="f2ss-session-main"><b>Synced from your account</b><small>Study time recorded on another device or the server</small></div><strong>${short(__srvExtra)}</strong><button type="button" class="f2ss-btn subtle" data-synced-remove="1" style="margin-left:10px">Remove</button></div>`:'';
+  const __rowP=__pastGap>=60?`<div class="f2ss-session"><div class="f2ss-session-main"><b>Synced from your account</b><small>Study time recorded on another device or the server</small></div><strong>${short(__pastGap)}</strong></div>`:'';
+  const __rowS=__rowS0+__rowP;
   $('f2ssSessions').innerHTML=(__rowU||__rowS)&&!selectedSessions.length?__rowU+__rowS:(selectedSessions.length?__rowU+__rowS:'')+(selectedSessions.length?selectedSessions.map(x=>`<div class="f2ss-session"><div class="f2ss-session-main"><b>${escapeHtml(x.subject||'Focused study')}</b><small>${sessionTimeLabel(x)}</small></div><strong>${short(x.seconds)}</strong><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" data-session-menu="${x._index}" aria-label="Study log options">⋮</button><div class="f2ss-task-menu-pop" data-session-pop="${x._index}"><button type="button" data-session-edit="${x._index}">Edit study log</button><button type="button" data-session-delete="${x._index}" style="color:#e4a39b!important">Delete study log</button></div></div></div>`).join(''):'<div class="f2ss-empty">No study sessions saved for this date.</div>');
  }
  const sessionLogRoot=$('f2ssSessions');
