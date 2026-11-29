@@ -19,6 +19,10 @@
  var N=window.f2sNet={offline:false};
  try{N.offline=localStorage.getItem(KEY)==='1'}catch(e){}
  try{document.documentElement.classList.toggle('f2s-offline',!!N.offline)}catch(e){}
+ /* Offline mode: Study is the only page and the default landing page. */
+ try{var _h0=location.hash||'';if(N.offline&&!/^#\/study/.test(_h0)&&!/access_token=|type=recovery|refresh_token=/.test(_h0))history.replaceState(history.state,'','#/study')}catch(e){}
+ /* Ask the browser to keep this site's data (tasks, timer, sessions) instead of clearing it under storage pressure. */
+ try{window.addEventListener('load',function(){try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}})}catch(e){}
  var _fetch=window.fetch?window.fetch.bind(window):null,_WS=window.WebSocket;
  function isHost(u){try{return String((u&&u.url)||u||'').indexOf(HOST)>-1}catch(e){return false}}
  /* Offline mode: every server request fails instantly (so nothing hangs, nothing logs you out). Installed before the Supabase client is created. */
@@ -266,13 +270,13 @@
   ov.addEventListener('click',function(e){
    var b=e.target.closest&&e.target.closest('[data-a]');
    if(b){onAct(b.getAttribute('data-a'),b);return}
-   if(e.target===ov&&(ovKind==='ask'||ovKind==='status'))closeOv(false);
+   if(e.target===ov&&(ovKind==='ask'||ovKind==='status'||ovKind==='block'))closeOv(false);
   });
   document.body.appendChild(ov);
   requestAnimationFrame(function(){requestAnimationFrame(function(){ov&&ov.classList.add('on')})});
   var f=ov.querySelector('.ns-btn.pri,.ns-btn.warm');if(f)setTimeout(function(){try{f.focus({preventScroll:true})}catch(e){}},260);
  }
- document.addEventListener('keydown',function(e){if(e.key==='Escape'&&ov&&(ovKind==='ask'||ovKind==='status')){e.stopPropagation();closeOv(false)}},true);
+ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&ov&&(ovKind==='ask'||ovKind==='status'||ovKind==='block')){e.stopPropagation();closeOv(false)}},true);
 
  function statusHtml(){
   var online=navigator.onLine,since=N.since(),st=N.studiedOffline(),h,rows,btn;
@@ -301,6 +305,36 @@
  }
  N.askOffline=askOffline;
 
+ /* ---------- Offline mode: only the Study page works ---------- */
+ function askOnline(){
+  if(!document.body)return;
+  if(ov&&ovKind==='block')return;
+  openOv('block',hero('bad',I.off,'Internet needed','Only the Study page works offline. Go online to open this page \u2014 your study stays saved.')+
+   '<div class="ns-act"><button type="button" class="ns-btn pri" data-a="go">'+I.wifi+'Go online</button><button type="button" class="ns-btn sec" data-a="stay">Stay offline</button></div>');
+ }
+ N.askOnline=askOnline;
+ document.addEventListener('click',function(e){
+  if(!N.offline)return;
+  var t=e.target;if(!t||!t.closest)return;
+  var b=t.closest('#f2sGlobalNav button[data-dest]');
+  if(!b||b.getAttribute('data-dest')==='study')return;
+  e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+  askOnline();
+ },true);
+ var guarding=false;
+ function enforceStudyOnly(){
+  if(!N.offline||guarding)return;
+  var h=location.hash||'';
+  if(/^#\/study/.test(h)||/access_token=|type=recovery|refresh_token=/.test(h))return;
+  guarding=true;
+  try{history.pushState(history.state,'','#/study')}catch(e){}
+  try{window.dispatchEvent(new PopStateEvent('popstate',{state:history.state}))}catch(e){}
+  guarding=false;
+  askOnline();
+ }
+ window.addEventListener('popstate',function(){setTimeout(enforceStudyOnly,0)});
+ window.addEventListener('hashchange',function(){setTimeout(enforceStudyOnly,0)});
+
  function showDlg(boot){
   if(shown||N.offline||!document.body)return;shown=true;fromBoot=!!boot;
   openOv('neterr',hero('bad',I.off,'No internet connection','You can keep studying offline. Everything is saved on this device and syncs when you\u2019re back online.')+
@@ -311,6 +345,7 @@
  N.showDialog=showDlg;
 
  function onAct(a,btn){
+  if(ovKind==='block'){closeOv(false);if(a==='go')N.goOnline();return}
   if(ovKind==='ask'){closeOv(a==='yes');return}
   if(ovKind==='status'){
    if(a==='stay'){closeOv(false);return}
