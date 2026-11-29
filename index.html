@@ -33009,8 +33009,15 @@ window.__f2sMaleStudyNames=["Short crop", "Topi", "Side part", "Undercut", "Curl
  }
  var _lrRaw=null,_lrObj={};
  function localRoles(){var raw='';try{raw=localStorage.getItem('f2s_group_admin_settings_v1')||''}catch(_){}if(raw!==_lrRaw){_lrRaw=raw;try{_lrObj=JSON.parse(raw||'{}')||{}}catch(_){_lrObj={}}}return _lrObj}
- function isManaged(gid){var o=localRoles()[gid];return !!(o&&o.rolesManaged)}
- function roleOf(id,gid){id=String(id||'');if(!id)return '';if(adminIds.has(id))return 'admin';var o=localRoles()[gid];if(o&&o.rolesManaged){var lr=(o.roles||{})[id];return lr==='leader'?'leader':lr==='manager'?'mod':''}return roleMap.get(gid+':'+id)||''}
+ function creatorOf(gid,o){return String((o&&o.creatorId)||(typeof window.__f2sGroupCreatorOf==='function'&&window.__f2sGroupCreatorOf(gid))||'')}
+ function isManaged(gid){var o=localRoles()[gid];return !!((o&&(o.rolesManaged||o.creatorId))||creatorOf(gid,o))}
+ function leadersOf(gid){var o=localRoles()[gid]||{},rs=o.roles||{},L=[],k;for(k in rs){if(rs[k]==='leader')L.push(k)}
+  if(!L.length&&!o.rolesManaged){roleMap.forEach(function(v,key){if(v==='leader'&&key.indexOf(gid+':')===0)L.push(key.slice(gid.length+1))})}
+  if(!L.length){var c=creatorOf(gid,o);if(c)L.push(c)}return L}
+ function roleOf(id,gid){id=String(id||'');if(!id)return '';if(adminIds.has(id))return 'admin';var o=localRoles()[gid]||{};
+  if(leadersOf(gid).indexOf(id)>-1)return 'leader';
+  if(o.rolesManaged)return (o.roles||{})[id]==='manager'?'mod':'';
+  var sr=roleMap.get(gid+':'+id)||'';return sr}
  async function myRole(gid){if(await isAdmin())return 'admin';return roleOf(uid(),gid)||'member'}
  const ROLE_LABEL={admin:'Admin',leader:'Leader',mod:'Manager'};
  function tagHtml(id,gid){const r=roleOf(id,gid);return ROLE_LABEL[r]?'<div class="f2s-role-tag '+r+'">'+ROLE_LABEL[r]+'</div>':''}
@@ -33102,10 +33109,10 @@ window.__f2sMaleStudyNames=["Short crop", "Topi", "Side part", "Undercut", "Curl
   send('warn',{user_id:targetId,warned:!!on,reason:reason||''});
   return {ok:true};
  }
- async function setRole(gid,targetId,role){
+ async function setRole(gid,targetId,role,opts){
   if(isManaged(gid)&&typeof window.__f2sGroupRoleSet==='function'){
    var lr=role==='mod'?'manager':role==='member'?'general':role;
-   try{await window.__f2sGroupRoleSet(gid,targetId,lr)}catch(e){return {ok:false,error:(e&&e.message)||'Could not update role.'}}
+   try{await window.__f2sGroupRoleSet(gid,targetId,lr,opts)}catch(e){return {ok:false,error:(e&&e.message)||'Could not update role.'}}
    setRoleServer(gid,targetId,role).catch(function(){});notify();return {ok:true};
   }
   return setRoleServer(gid,targetId,role);
@@ -33134,11 +33141,13 @@ window.__f2sMaleStudyNames=["Short crop", "Topi", "Side part", "Undercut", "Curl
   const isW=warned.has(String(targetId));
   const canKick=(mr==='admin'||mr==='leader'||mr==='mod')&&!isDefault;
   const roleBtns=[];
+  var otherLeader=leadersOf(gid).some(function(l){return l!==String(targetId)});
   if(mr==='admin'){
-   if(tr!=='leader')roleBtns.push(['leader','Make Leader']);
+   if(tr!=='leader'){roleBtns.push(['leader',otherLeader?'Make Leader (replace)':'Make Leader']);if(otherLeader)roleBtns.push(['coleader','Add Co-leader'])}
    if(tr!=='mod')roleBtns.push(['mod','Make Manager']);
    if(tr!=='member')roleBtns.push(['member','Remove role']);
   }else if(mr==='leader'){
+   if(tr!=='leader')roleBtns.push(['leader','Make Leader']);
    if(tr==='member')roleBtns.push(['mod','Make Manager']);
    if(tr==='mod')roleBtns.push(['member','Remove Manager']);
   }
@@ -33149,7 +33158,7 @@ window.__f2sMaleStudyNames=["Short crop", "Topi", "Side part", "Undercut", "Curl
   b.querySelector('[data-a="warn"]').onclick=async()=>{busy(true);const reason=(document.getElementById('f2sWarnReason')?.value||'').trim();const r=await setWarning(gid,targetId,!isW,reason);b.classList.remove('open');toast(r.ok?(isW?'Warning removed.':'Warning given.'):(r.error||'Could not save warning.'))};
   const kb=b.querySelector('[data-a="kick"]');
   if(kb)kb.onclick=async()=>{if(!confirm('Kick '+(name||'this member')+' from the group?'))return;busy(true);const r=await kickMember(gid,targetId);b.classList.remove('open');toast(r.ok?'Member kicked.':(r.error||'Could not kick.'))};
-  b.querySelectorAll('[data-role]').forEach(x=>x.onclick=async()=>{busy(true);const r=await setRole(gid,targetId,x.dataset.role);b.classList.remove('open');toast(r.ok?'Role updated.':(r.error||'Role was not stored on the server.'))});
+  b.querySelectorAll('[data-role]').forEach(x=>x.onclick=async()=>{var rr=x.dataset.role;if(rr==='leader'&&!confirm(mr==='leader'?'Make '+(name||'this member')+' the group leader? You will become a General member and lose leader access.':otherLeader?'Make '+(name||'this member')+' the group leader? The current leader will become a General member.':'Make '+(name||'this member')+' the group leader?'))return;busy(true);const r=rr==='coleader'?await setRole(gid,targetId,'leader',{mode:'add'}):await setRole(gid,targetId,rr);b.classList.remove('open');toast(r.ok?'Role updated.':(r.error||'Role was not stored on the server.'))});
  }
  function openPicker(date,done){
   const curOff=mine[date],curW=wlGet(date);
@@ -33408,7 +33417,7 @@ window.__f2sMaleStudyNames=["Short crop", "Topi", "Side part", "Undercut", "Curl
    items.push(['warn',isW?'\u21BA':'\u26A0',isW?'Cancel warning':'Give warning',0,'MODERATION']);
    if((mr==='admin'||mr==='leader'||mr==='mod')&&!isDefault)items.push(['kick','\u26D4','Kick from group',1,'']);
    if(mr==='admin'){if(tr!=='leader')items.push(['role','\u2605','Make Leader',0,'ROLE','leader']);if(tr!=='mod')items.push(['role','\u25C6','Make Manager',0,'','mod']);if(tr!=='member')items.push(['role','\u2715','Remove role',0,'','member'])}
-   else if(mr==='leader'){if(tr==='member')items.push(['role','\u25C6','Make Manager',0,'ROLE','mod']);if(tr==='mod')items.push(['role','\u2715','Remove Manager',0,'ROLE','member'])}
+   else if(mr==='leader'){if(tr!=='leader')items.push(['role','\u2605','Make Leader',0,'ROLE','leader']);if(tr==='member')items.push(['role','\u25C6','Make Manager',0,'','mod']);if(tr==='mod')items.push(['role','\u2715','Remove Manager',0,'','member'])}
   }
   let b=document.getElementById('f2sProfileSheet');
   if(!b){b=document.createElement('div');b.id='f2sProfileSheet';b.className='f2s-pf-back';document.body.appendChild(b);b.addEventListener('click',e=>{if(e.target===b)closeProfile()})}
@@ -33934,6 +33943,10 @@ body.eg-info-open #f2sGlobalNav{display:none!important}
 
  const MEMBERS_TABLE='f2s_education_group_members';
  async function dbUser(){try{return (await window.f2sSupabase?.auth.getUser())?.data?.user||null}catch(_){return null}}
+ const EG_SUPER_EMAIL='fajr2success@gmail.com';let egSuperCached=false;
+ async function egIsSuper(){try{const u=await dbUser();egSuperCached=!!u&&String(u.email||'').trim().toLowerCase()===EG_SUPER_EMAIL}catch(_){egSuperCached=false}return egSuperCached}
+ [1500,5000,12000].forEach(t=>setTimeout(()=>{egIsSuper().then(ok=>{if(ok){try{egRefreshCards()}catch(_){}}})},t));
+ try{window.f2sSupabase?.auth.onAuthStateChange(()=>{setTimeout(()=>{egIsSuper().then(()=>{try{egRefreshCards()}catch(_){}})},300)})}catch(_){}
  async function syncMembershipsFromDB(){const sb=window.f2sSupabase,u=await dbUser();if(!sb||!u)return false;try{const r=await sb.from(MEMBERS_TABLE).select('group_id').eq('user_id',u.id);if(r.error)throw r.error;const ids=(r.data||[]).map(x=>String(x.group_id)).filter(Boolean);memberships=[...new Set(ids.filter(id=>id!=='f2sians-default'))];save();return true}catch(e){console.warn('[F2S Groups] Membership DB fetch failed',e.message||e);return false}}
  async function dbJoin(id){const sb=window.f2sSupabase,u=await dbUser();if(!sb)return {ok:false,error:'F2S server connection is unavailable.'};if(!u)return {ok:false,error:'You are not signed in. Please sign in again.'};const resolvedName=await resolveMemberName(u);try{const r=await sb.rpc('f2s_group_join_open',{p_group_id:String(id),p_group_name:String(groups.find(g=>g.id===id)?.name||id),p_display_name:String(resolvedName||'F2Sian'),p_f2s_id:String(memberId()||'')});if(r.error)throw r.error;return {ok:!!(r.data&&r.data.ok),error:r.data?.error||(!r.data?.ok?'Server rejected this join.':'')}}catch(e){console.warn('[F2S Groups] Join RPC failed',e);return {ok:false,error:e?.message||String(e)}}}
  async function dbLeave(id){const sb=window.f2sSupabase,u=await dbUser();if(!sb||!u)return false;try{const r=await sb.rpc('f2s_group_leave_self',{p_group_id:String(id)});if(r.error)throw r.error;return !!(r.data&&r.data.ok)}catch(e){console.warn('[F2S Groups] Leave RPC failed',e?.message||e);return false}}
@@ -33941,7 +33954,7 @@ body.eg-info-open #f2sGlobalNav{display:none!important}
  function loadCounts(){try{const c=JSON.parse(localStorage.getItem(COUNTS_KEY)||'{}')||{};groups.forEach(g=>{if(Number.isFinite(c[g.id]))g.members=c[g.id]})}catch(_){}}
  let countsBusy=false;
  async function syncGroupCounts(){const sb=window.f2sSupabase;if(!sb||countsBusy)return;countsBusy=true;try{const res=await Promise.all(groups.map(g=>sb.from(MEMBERS_TABLE).select('user_id',{count:'exact',head:true}).eq('group_id',g.id).then(r=>({id:g.id,n:r.error||!Number.isFinite(r.count)?null:r.count}),()=>({id:g.id,n:null}))));const c={};let changed=false;res.forEach(x=>{if(x.n===null)return;c[x.id]=x.n;const g=groups.find(z=>z.id===x.id);if(g&&g.members!==x.n){g.members=x.n;changed=true}});try{const old=JSON.parse(localStorage.getItem(COUNTS_KEY)||'{}')||{};localStorage.setItem(COUNTS_KEY,JSON.stringify({...old,...c}))}catch(_){}if(changed){save();if(document.body.classList.contains('f2s-education-groups-open')&&!$('egListView').hidden)render()}}catch(e){console.warn('[F2S Groups] Member count sync failed',e?.message||e)}finally{countsBusy=false}}
- async function dbGroupRoster(id){const sb=window.f2sSupabase;if(!sb)return[];try{const r=await sb.from(MEMBERS_TABLE).select('user_id,group_id,display_name,f2s_id,joined_at').eq('group_id',id);if(r.error)throw r.error;let rows=r.data||[];const missing=rows.filter(m=>!m.display_name||String(m.display_name).trim()==='F2Sian');if(missing.length){try{const pr=await sb.from('f2s_member_profiles').select('user_id,display_name,f2s_id').in('user_id',missing.map(m=>m.user_id));if(!pr.error){const map=new Map((pr.data||[]).map(x=>[String(x.user_id),x]));rows=rows.map(m=>({...m,...(map.get(String(m.user_id))||{}),display_name:map.get(String(m.user_id))?.display_name||m.display_name,f2s_id:map.get(String(m.user_id))?.f2s_id||m.f2s_id}))}}catch(_){}}try{if(!(await isAdmin())){let hide=null;try{const hr=await sb.rpc('f2s_group_hidden_admin_ids');if(!hr.error&&Array.isArray(hr.data))hide=new Set(hr.data.map(x=>String(x&&typeof x==='object'?(x.user_id||Object.values(x)[0]):x)))}catch(_){}
+ async function dbGroupRoster(id){const sb=window.f2sSupabase;if(!sb)return[];try{const r=await sb.from(MEMBERS_TABLE).select('user_id,group_id,display_name,f2s_id,joined_at').eq('group_id',id);if(r.error)throw r.error;let rows=r.data||[];const missing=rows.filter(m=>!m.display_name||String(m.display_name).trim()==='F2Sian');if(missing.length){try{const pr=await sb.from('f2s_member_profiles').select('user_id,display_name,f2s_id').in('user_id',missing.map(m=>m.user_id));if(!pr.error){const map=new Map((pr.data||[]).map(x=>[String(x.user_id),x]));rows=rows.map(m=>({...m,...(map.get(String(m.user_id))||{}),display_name:map.get(String(m.user_id))?.display_name||m.display_name,f2s_id:map.get(String(m.user_id))?.f2s_id||m.f2s_id}))}}catch(_){}}try{if(false){let hide=null;try{const hr=await sb.rpc('f2s_group_hidden_admin_ids');if(!hr.error&&Array.isArray(hr.data))hide=new Set(hr.data.map(x=>String(x&&typeof x==='object'?(x.user_id||Object.values(x)[0]):x)))}catch(_){}
  if(!hide){hide=new Set();const ar=await sb.from('f2s_group_roles').select('user_id').eq('group_id','__admin__').eq('role','admin');if(!ar.error){const ids=new Set((ar.data||[]).map(x=>String(x.user_id)));const cand=rows.filter(m=>ids.has(String(m.user_id)));if(cand.length){const pr2=await sb.from('f2s_member_profiles').select('user_id,f2s_id').in('user_id',cand.map(m=>m.user_id));if(pr2&&!pr2.error&&Array.isArray(pr2.data)){pr2.data.forEach(x=>{const u=String(x.user_id);const row=cand.find(m=>String(m.user_id)===u);if(!String(x.f2s_id||'').trim()&&!String((row&&row.f2s_id)||'').trim())hide.add(u)})}}}}
  if(hide.size)rows=rows.filter(m=>!hide.has(String(m.user_id)))}}catch(_){}return rows}catch(e){console.warn('[F2S Groups] Roster fetch failed',e.message||e);return[]}}
  function profile(){return window.__f2sProfile||window.f2sProfile||{}}
@@ -33971,7 +33984,7 @@ const adm=EG_ALWAYS.map(id=>groups.find(g=>g.id===id)).filter(Boolean);return [{
  function egFullDate(g){const t=egCreatedTs(g);if(!t)return '';try{const d=new Date(t);return ['January','February','March','April','May','June','July','August','September','October','November','December'][d.getMonth()]+' '+d.getDate()+', '+d.getFullYear()}catch(_){return ''}}
  function egCloseInfoSheet(){const h=document.getElementById('egInfoSheet');if(h)h.remove();document.body.classList.remove('eg-info-open');document.removeEventListener('keydown',egInfoEsc)}
  function egInfoEsc(e){if(e.key==='Escape')egCloseInfoSheet()}
- function egCanFullOpen(g){return egMember(g)||((window.__f2sIsAdmin===true||window.f2sIsAdmin===true)&&!g.isDefault)}
+ function egCanFullOpen(g){return egMember(g)||(egSuperCached&&!g.isDefault)}
  function egInfoSheet(g0){
   let g=g0,_ov={};try{_ov=egOv(g0.id)||{};g=Object.assign({},g0,_ov)}catch(_){}
   egCloseInfoSheet();
@@ -34013,7 +34026,7 @@ const adm=EG_ALWAYS.map(id=>groups.find(g=>g.id===id)).filter(Boolean);return [{
  }
  function card(g,joined){
   try{const _ov=JSON.parse(localStorage.getItem('f2s_group_admin_settings_v1')||'{}')||{};g=Object.assign({},g,_ov[g.id]||{})}catch(_){}
-  const _adm=(window.__f2sIsAdmin===true||window.f2sIsAdmin===true)&&!g.isDefault;const _lead=egIsLeaderSync(g),_pc=_lead?(egPend[g.id]||0):0;const n=g.isDefault?'Default community':!egIsCustom(g.id)?`${g.members||0} members · No limit`:`${g.members||0}/${g.capacity||'—'} members`;
+  const _adm=egSuperCached&&!g.isDefault;const _lead=egIsLeaderSync(g),_pc=_lead?(egPend[g.id]||0):0;const n=g.isDefault?'Default community':!egIsCustom(g.id)?`${g.members||0} members · No limit`:`${g.members||0}/${g.capacity||'—'} members`;
   return `<article class="eg-card" data-eg-card="${esc(g.id)}" tabindex="0" role="button" aria-label="View group details"><div class="eg-cardtop"><div><div class="eg-cat">${(tab==='all'&&egRankMap[g.id]&&(egRankMode!=='all'||egCatFilter!=='all'))?'Ranked #'+egRankMap[g.id]+' ':''}${esc(egCatShort(g.category))} ${g.isDefault?'· DEFAULT':''}${(!g.isDefault&&egOv(g.id).pwdHash&&egPillText(g)!=='Locked')?' <span class="eg-lock-tag">&#128274; Locked</span>':''}${(!g.isDefault&&egPromoRank(g.id)&&egPromoRank(g.id)<=3)?' <span class="eg-promo-ago">· Promoted '+egAgo(g.promo)+'</span>':''}</div><h3 class="eg-name">${esc(g.name)}</h3></div><div class="eg-cardright">${egPillHtml(g)}${(g.isDefault||egMember(g)||_adm)&&egChatEnabled(g.id)?`<button type="button" class="eg-chatbtn" data-eg-chat="${esc(g.id)}" aria-label="Open group chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 20l1.4-4.3A7.5 7.5 0 1 1 20 11.5Z"/></svg><span class="eg-chatbadge" data-eg-badge="${esc(g.id)}" ${egUnread[g.id]?'':'hidden'}>${egUnread[g.id]>99?'99+':(egUnread[g.id]||'')}</span></button>`:''}</div></div><div class="eg-meta"><span>🎯 Goal ${esc(g.goal)}h</span><span>👥 ${esc(n)}</span><span>♛ ${esc(egLeaderName(g))}</span></div>${g.isDefault?'':egStatsRow(g)}${_pc>0?`<button type="button" class="eg-reqchip" data-eg-reqs="${esc(g.id)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6z"/></svg>${_pc} join request${_pc>1?'s':''}</button>`:''}<p class="eg-desc">${esc(g.description||'Study together and support one another.')}</p></article>`;
  }
 
@@ -34179,36 +34192,90 @@ const adm=EG_ALWAYS.map(id=>groups.find(g=>g.id===id)).filter(Boolean);return [{
  const egRefreshCards=()=>{try{const L=$('egGroupsList');if(L){const lst=tab==='mine'?mine():egSortAll(groups);L.innerHTML=(tab==='mine'&&egReorder)?egReorderRows(lst):lst.length?lst.map(x=>card(x,egJoined(x))).join(''):'<div class="eg-empty">No groups yet. Explore All Groups to join a community.</div>'}}catch(_){}};
  /* ===== Group roles: Leader (only one) · Manager (several) · General. Creator = Leader. App Admin can open & manage every group. ===== */
  const egMeUid=()=>String(window.__f2sAuthUserId||window.__f2sCurrentUser?.id||window.__f2sUser?.id||'');
- const egRoleOfUid=(gid,uid)=>{const r=(egOv(String(gid)).roles||{})[String(uid)];return r==='leader'||r==='manager'?r:''};
- const egHasLeader=gid=>Object.values(egOv(String(gid)).roles||{}).includes('leader');
+ const egGroupById=gid=>groups.find(x=>String(x.id)===String(gid));
+ /* All current leaders of a group. Explicit leaders stored in settings win; if none are stored yet,
+    the group CREATOR is the Leader (creatorId comes from the registry row / created_by, so it works on every device). */
+ const egLeaderUids=gid=>{gid=String(gid);const o=egOv(gid),r=o.roles||{},L=Object.keys(r).filter(k=>r[k]==='leader');if(L.length)return L;const g=egGroupById(gid),c=String(o.creatorId||(g&&g.creatorId)||'');return c?[c]:[]};
+ window.__f2sGroupCreatorOf=gid=>{const g=egGroupById(gid);return g&&g.creatorId?String(g.creatorId):''};
+ const egRoleOfUid=(gid,uid)=>{uid=String(uid);if(egLeaderUids(gid).includes(uid))return 'leader';const r=(egOv(String(gid)).roles||{})[uid];return r==='manager'?r:''};
+ const egHasLeader=gid=>egLeaderUids(gid).length>0;
+ const egHealing=new Set();
+ /* Creator = Leader. Written locally FIRST and never rolled back; pushed to the server with retries.
+    If the server is slow/rejects, egHealCreatorLeader() re-pushes silently on the next settings pull. */
+ async function egSetCreatorLeader(gid,uid,leaderName){
+  gid=String(gid);uid=String(uid);
+  const a=egOvAll(),next=Object.assign({},a[gid]||{},{creatorId:uid,roles:Object.assign({},(a[gid]||{}).roles||{},{[uid]:'leader'}),rolesManaged:true});
+  if(leaderName)next.leader=leaderName;
+  a[gid]=next;try{localStorage.setItem(OVKEY,JSON.stringify(a))}catch(_){}
+  try{egRefreshCards()}catch(_){}
+  const sb=window.f2sSupabase;if(!sb)return false;
+  for(let i=0;i<3;i++){
+   try{
+    const o=Object.assign({},egOv(gid));delete o.pwd;
+    const r=await sb.rpc('f2s_group_save_settings',{p_group_id:gid,p_settings:o});
+    if(!r.error){try{window.__f2sFlags&&window.__f2sFlags.setServerRole&&window.__f2sFlags.setServerRole(gid,uid,'leader')}catch(_){}return true}
+    console.warn('[F2S Groups] creator leader save rejected',r.error.message||r.error);
+   }catch(e){console.warn('[F2S Groups] creator leader save failed',e&&e.message||e)}
+   await new Promise(res=>setTimeout(res,600*(i+1)));
+  }
+  return false;
+ }
+ function egHealCreatorLeader(rows){
+  const me=egMeUid();if(!me)return;
+  const byId=new Map((rows||[]).map(x=>[String(x.group_id),x.settings||{}]));
+  groups.forEach(g=>{
+   if(!g||g.isDefault||!egIsCustom(g.id))return;
+   const s=byId.get(String(g.id))||{};
+   if(String(g.creatorId||s.creatorId||'')!==me)return;
+   const rs=s.roles||{};if(Object.keys(rs).some(k=>rs[k]==='leader'))return;
+   if(egHealing.has(String(g.id)))return;egHealing.add(String(g.id));
+   egSetCreatorLeader(g.id,me,g.leader).finally(()=>setTimeout(()=>egHealing.delete(String(g.id)),30000));
+  });
+ }
  async function egMyGroupRole(g){
-  try{if(await isAdmin())return 'admin'}catch(_){}
+  try{if(await egIsSuper())return 'admin'}catch(_){}
   const u=egMeUid(),r=u?egRoleOfUid(g.id,u):'';if(r)return r;
   if(!egHasLeader(g.id)&&g.leader&&displayName()&&String(g.leader)===String(displayName()))return 'leader';
   return 'general'}
- window.__f2sGroupRoleSet=async(gid,uid,role)=>{
-  gid=String(gid);uid=String(uid);role=String(role);const me=egMeUid(),old=egOv(gid),r=Object.assign({},old.roles||{});
-  const mine=await egMyGroupRole(groups.find(x=>String(x.id)===gid)||{id:gid});
+ window.__f2sGroupRoleSet=async(gid,uid,role,opts)=>{
+  gid=String(gid);uid=String(uid);role=String(role);const mode=(opts&&opts.mode)==='add'?'add':'replace';
+  const me=egMeUid(),old=Object.assign({},egOv(gid)),r=Object.assign({},old.roles||{});
+  const mine=await egMyGroupRole(egGroupById(gid)||{id:gid});
   if(!['admin','leader'].includes(mine))throw new Error('Only the group Admin or Leader can change member roles.');
   if(!['leader','manager','general'].includes(role))throw new Error('Invalid group role.');
-  if(role==='leader'&&mine!=='admin')throw new Error('Only the F2S Admin can transfer group leadership.');
+  /* the creator (or any stored leader) is a real Leader even before roles reached the server */
+  const leadersBefore=egLeaderUids(gid);leadersBefore.forEach(u=>{r[u]='leader'});
+  const targetIsLeader=leadersBefore.includes(uid),demoted=[];
+  if(mine==='leader'&&targetIsLeader&&uid!==me)throw new Error('Only the F2S Admin can change another leader.');
+  const row=(typeof joinedRoster!=='undefined'?joinedRoster:[]).find(x=>String(x.user_id)===uid);
+  const nm=row?((row.display_name&&row.display_name!=='F2Sian'?row.display_name:row.name)||''):'';
   if(role==='leader'){
-   Object.keys(r).forEach(k=>{if(r[k]==='leader')r[k]='manager'});
-   const row=(typeof joinedRoster!=='undefined'?joinedRoster:[]).find(x=>String(x.user_id)===uid);
-   const nm=row?((row.display_name&&row.display_name!=='F2Sian'?row.display_name:row.name)||''):'';
-   if(nm)old.leader=nm;
+   if(mine==='admin'){
+    /* Admin: replace the current leader (one leader per group) or add a co-leader */
+    if(mode==='replace')leadersBefore.forEach(u=>{if(u!==uid){delete r[u];demoted.push(u)}});
+   }else{
+    /* Leader hands leadership over and becomes a General member */
+    if(me&&me!==uid&&r[me]==='leader'){delete r[me];demoted.push(me)}
+   }
+   r[uid]='leader';
+   if(nm&&!(mine==='admin'&&mode==='add'))old.leader=nm;
+  }else{
+   if(targetIsLeader&&!leadersBefore.some(u=>u!==uid))throw new Error('A group must always have a leader. Make someone else the leader first.');
+   if(role==='general')delete r[uid];else r[uid]=role;
+   if(targetIsLeader)demoted.push(uid);
   }
-  if(role==='general')delete r[uid];else r[uid]=role;
-  const merged=Object.assign({},old,{rolesManaged:true,roles:r});
+  const g0=egGroupById(gid)||{},cid=old.creatorId||g0.creatorId;
+  const merged=Object.assign({},old,{rolesManaged:true,roles:r});if(cid)merged.creatorId=String(cid);
   const sb=window.f2sSupabase;if(!sb)throw new Error('F2S server connection is unavailable.');
   const saved=await sb.rpc('f2s_group_save_settings',{p_group_id:gid,p_settings:merged});
   if(saved.error)throw new Error(saved.error.message||'Server rejected the role change.');
   try{const all=egOvAll();all[gid]=merged;localStorage.setItem(OVKEY,JSON.stringify(all))}catch(_){}
-  egRefreshCards();return true};
+  try{const F=window.__f2sFlags;if(F&&F.setServerRole)demoted.filter(u=>u!==uid).forEach(u=>F.setServerRole(gid,u,'member'))}catch(_){}
+  egRefreshCards();return {ok:true,demoted,mode}};
  function egRoleBadge(uid){try{const r=(window.__f2sFlags&&window.__f2sFlags.roleOf)?window.__f2sFlags.roleOf(String(uid),String(egRoleGid||'')):'';const L={admin:'Admin',leader:'Leader',mod:'Manager'}[r];return L?' <span class="f2s-role-tag inline '+r+'">'+L+'</span>':''}catch(_){return ''}}
  const SETTINGS_TABLE='f2s_education_group_settings';
- async function egPushSettings(id,snapshot){try{const sb=window.f2sSupabase,u=await dbUser();if(!sb||!u)throw new Error('F2S server connection is unavailable.');const o=Object.assign({},snapshot||egOv(id));delete o.pwd;const r=await sb.rpc('f2s_group_save_settings',{p_group_id:String(id),p_settings:o});if(r.error)throw r.error;return true}catch(e){console.warn('[F2S Groups] Settings push rejected by server:',e.message||e);egToast('Permission denied or settings could not be saved.');return false}}
- async function egPullSettings(){try{const sb=window.f2sSupabase;if(!sb)return;const r=await sb.from(SETTINGS_TABLE).select('group_id,settings');if(r.error)throw r.error;const a=egOvAll();(r.data||[]).forEach(row=>{if(row&&row.group_id&&row.settings&&typeof row.settings==='object'){const keep=(a[row.group_id]||{}).pwd;a[row.group_id]=Object.assign({},a[row.group_id]||{},row.settings);if(keep!==undefined)a[row.group_id].pwd=keep}});try{localStorage.setItem(OVKEY,JSON.stringify(a))}catch(_){}egRefreshCards()}catch(e){console.warn('[F2S Groups] Settings pull failed',e.message||e)}}
+ async function egPushSettings(id,snapshot){try{const sb=window.f2sSupabase,u=await dbUser();if(!sb||!u)throw new Error('F2S server connection is unavailable.');const o=Object.assign({},snapshot||egOv(id));delete o.pwd;const r=await sb.rpc('f2s_group_save_settings',{p_group_id:String(id),p_settings:o});if(r.error)throw r.error;return true}catch(e){window.__egLastErr=(e&&(e.message||e.details||e.hint||e.code))||String(e);console.warn('[F2S Groups] Settings push rejected by server:',window.__egLastErr,e);egToast('Permission denied or settings could not be saved.');return false}}
+ async function egPullSettings(){try{const sb=window.f2sSupabase;if(!sb)return;const r=await sb.from(SETTINGS_TABLE).select('group_id,settings');if(r.error)throw r.error;const a=egOvAll();(r.data||[]).forEach(row=>{if(row&&row.group_id&&row.settings&&typeof row.settings==='object'){const keep=(a[row.group_id]||{}).pwd;a[row.group_id]=Object.assign({},a[row.group_id]||{},row.settings);if(keep!==undefined)a[row.group_id].pwd=keep}});try{localStorage.setItem(OVKEY,JSON.stringify(a))}catch(_){}egRefreshCards();try{egHealCreatorLeader(r.data||[])}catch(_){}}catch(e){console.warn('[F2S Groups] Settings pull failed',e.message||e)}}
  window.__f2sGroupSettingsPull=egPullSettings;
  const egFmt=n=>{n=Math.max(0,Math.floor(Number(n)||0));return Math.floor(n/3600)+':'+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')};
  const egToast=t=>{const d=document.createElement('div');d.className='eg-toast2';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),3200)};
@@ -34647,10 +34714,11 @@ async function egChatLoadServer(){const client=window.f2sSupabase;if(!client||!e
    const uid=String(m.user_id),nm0=(m.display_name&&m.display_name!=='F2Sian'?m.display_name:m.name)||'F2S Member',fid=String(m.f2s_id||'').trim();
    const name=fid&&!nm0.toUpperCase().includes(fid.toUpperCase())?nm0+' | '+fid:nm0,isMe=uid===me,lp=lv.get(uid);
    let secs=0;try{const r=window.__f2sPeerResolve?window.__f2sPeerResolve(lp||{user_id:uid,name:nm0},isMe,timers()[uid],lv.has(uid)):(lp||{});secs=window.__f2sUnifiedDailyTimer?.(r,timers()[uid],isMe)||0}catch(_){}
-   return {uid,dn:nm0,name,fid,isMe,joined:m.joined_at||'',role:roles()[uid]||'general',secs:Number(secs)||0,studying:!!(lp&&lp.studying)}})};
+   return {uid,dn:nm0,name,fid,isMe,joined:m.joined_at||'',role:egRoleOfUid(id,uid)==='leader'?'leader':(roles()[uid]==='manager'?'manager':'general'),secs:Number(secs)||0,studying:!!(lp&&lp.studying)}})};
   const fmtT=s=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
   const fmtD=v=>{try{return new Date(v).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})}catch(_){return ''}};
-  const canAct=m=>!m.isMe&&m.role!=='leader'&&(egIsAdm||(egIsMgr&&m.role==='general'));
+  const isAppAdmin=()=>egRole==='admin'||egSuperCached;
+  const canAct=m=>!m.isMe&&(m.role!=='leader'||isAppAdmin())&&(egIsAdm||(egIsMgr&&m.role==='general'));
   const chip=m=>{const interactive=canAct(m);return `<button type="button" class="egmm-chip${interactive?'':' static'}" data-uid="${esc(m.uid)}" ${interactive?'':'tabindex="-1"'}>${EGMM_ICO[m.role]}${interactive?EGMM_ICO.caret:''}</button>`};
   const paint=()=>{
    const body=pg.querySelector('#egmmBody'),list=members(),bn=banned();
@@ -34660,7 +34728,7 @@ async function egChatLoadServer(){const client=window.f2sSupabase;if(!client||!e
    else if(sort==='study'){
     h+='<div class="egmm-grid">'+[...list].sort((a,b)=>b.secs-a.secs).map(m=>`<div class="egmm-card"><div class="egmm-av${m.studying?' on':''}">${egActivityArt(m.studying?'studying':'break',false,m.uid,{study:window.__f2sFlags?.studyOf?.(m.uid)})}</div><div class="egmm-nm${m.studying?' on':''}">${esc(m.name)}</div><div class="egmm-tm${m.studying?' on':''}">${fmtT(m.secs)}</div>${chip(m)}</div>`).join('')+'</div>';
    }else{
-    const byJoin=(a,b)=>(Date.parse(a.joined)||0)-(Date.parse(b.joined)||0),row=m=>`<div class="egmm-row"><div class="egmm-who"><b>${esc(m.name)}</b><small>Joined on: ${esc(fmtD(m.joined)||'—')}</small></div><div class="egmm-role">${m.role==='leader'?'<span>Group leader</span>':`<button type="button" class="egmm-chip txt${canAct(m)?'':' static'}" data-uid="${esc(m.uid)}"><span>${EGMM_LBL[m.role]}</span>${canAct(m)?EGMM_ICO.caret:''}</button>`}</div></div>`;
+    const byJoin=(a,b)=>(Date.parse(a.joined)||0)-(Date.parse(b.joined)||0),row=m=>`<div class="egmm-row"><div class="egmm-who"><b>${esc(m.name)}</b><small>Joined on: ${esc(fmtD(m.joined)||'—')}</small></div><div class="egmm-role">${m.role==='leader'&&!canAct(m)?'<span>Group leader</span>':`<button type="button" class="egmm-chip txt${canAct(m)?'':' static'}" data-uid="${esc(m.uid)}"><span>${EGMM_LBL[m.role]}</span>${canAct(m)?EGMM_ICO.caret:''}</button>`}</div></div>`;
     const staff=list.filter(m=>m.role!=='general').sort((a,b)=>(a.role==='leader'?-1:b.role==='leader'?1:0)||byJoin(a,b)),gen=list.filter(m=>m.role==='general').sort(byJoin);
     if(staff.length)h+='<div class="egmm-sec">Group leader / Manager</div><div class="egmm-list">'+staff.map(row).join('')+'</div>';
     if(gen.length)h+='<div class="egmm-sec">General</div><div class="egmm-list">'+gen.map(row).join('')+'</div>';
@@ -34670,14 +34738,22 @@ async function egChatLoadServer(){const client=window.f2sSupabase;if(!client||!e
   const closeMenu=()=>{if(menu){menu.remove();menu=null}};
   async function setRole(m,role){
    if(role===m.role||!egIsAdm)return;
-   const r=Object.assign({},roles());
+   let opts;
    if(role==='leader'){
-    const ok=await egDlg({title:'Transfer group leadership',message:`Make ${m.name} the group leader? The current leader will become a Manager.`,okText:'Transfer leadership'});if(!ok)return;
+    const others=members().filter(x=>x.role==='leader'&&x.uid!==m.uid);
+    if(isAppAdmin()&&others.length){
+     const pick=await egPick({title:'Make '+m.name+' a leader',message:'This group already has a leader. Replace them (they become a General member) or add '+m.name+' as an extra leader with full access?',items:[{v:'replace',t:'Replace current leader'},{v:'add',t:'Add as co-leader'}]});
+     if(!pick)return;opts={mode:pick};
+    }else{
+     const ok=await egDlg({title:'Transfer group leadership',message:isAppAdmin()?`Make ${m.name} the group leader?`:`Make ${m.name} the group leader? You will become a General member and lose leader access.`,okText:'Transfer leadership'});if(!ok)return;opts={mode:'replace'};
+    }
    }
-   await window.__f2sGroupRoleSet(id,m.uid,role);
+   try{await window.__f2sGroupRoleSet(id,m.uid,role,opts)}catch(e){egNotice((e&&e.message)||'Could not update the role.');return}
    try{window.__f2sFlags&&window.__f2sFlags.setServerRole&&window.__f2sFlags.setServerRole(id,m.uid,role==='leader'?'leader':role==='manager'?'mod':'member')}catch(_){}
    paint();
-   if(!egIsAdm){const _sh=document.getElementById('egAdminSheet');if(_sh)_sh.classList.remove('open');egClosePage(pg)}egToast(`${m.name} is now ${role==='general'?'a General member':role==='manager'?'a Manager':'the Group leader'}`);
+   try{const nr=await egMyGroupRole(g);egRole=nr;egIsAdm=(nr==='admin'||nr==='leader');egIsMgr=(nr==='manager');
+    if(!egIsAdm&&!egIsMgr){const _sh=document.getElementById('egAdminSheet');if(_sh)_sh.classList.remove('open');egClosePage(pg)}}catch(_){}
+   egToast(role==='leader'?(opts&&opts.mode==='add'?`${m.name} is now a co-leader`:`${m.name} is now the Group leader`):`${m.name} is now ${role==='general'?'a General member':'a Manager'}`);
   }
   async function removeMember(m,block){
    const ok=await egDlg(block?{title:'Block member',message:`${m.name} will be removed from the group and will not be able to rejoin unless unblocked.`,okText:'Block member',danger:true}:{title:'Remove member',message:`Remove ${m.name} from this group? They can rejoin later if the group allows it.`,okText:'Remove member',danger:true});
@@ -34809,7 +34885,7 @@ async function egDeleteGroup(id,ownerId){
  async function egPullGroups(){
   try{
    const sb=window.f2sSupabase;if(!sb)return false;
-   const r=await sb.from(EG_REG).select('id,data');
+   const r=await sb.from(EG_REG).select('id,data,created_by');
    if(r.error)throw r.error;
    if(!Array.isArray(r.data))return false;
    const rows=r.data.filter(x=>x&&x.data&&String(x.id).startsWith('custom-'));
@@ -34827,7 +34903,7 @@ async function egDeleteGroup(id,ownerId){
     changed=true;
    }
    rows.forEach(x=>{
-    const id=String(x.id),incoming=Object.assign({},x.data,{id});
+    const id=String(x.id),incoming=Object.assign({},x.data,{id});if(x.created_by&&!incoming.creatorId)incoming.creatorId=String(x.created_by);
     const at=groups.findIndex(g=>String(g.id)===id);
     if(at<0){groups.push(incoming);changed=true}
     else{
@@ -34885,7 +34961,7 @@ async function egDeleteGroup(id,ownerId){
    if(e.target===w||e.target.closest('.egpw-cancel')){close(false);return}
    if(egEye(e))return;
    if(e.target.closest('.egpw-rm')){const ok=await egDlg({title:'Remove password lock',message:'Anyone will be able to join and open this group without a password.',okText:'Remove lock',danger:true});if(!ok)return;egOvSave(id,{pwdHash:'',pwd:''});egUnlSet(id,'');egToast('Password lock removed');close(true);return}
-   if(e.target.closest('.egpw-save')){const p=a.value,q=b.value;if(p.length<4){err.textContent='Use at least 4 characters.';return}if(p!==q){err.textContent='Passwords do not match.';return}const h=await egHash(id,p);const ok=await egOvSave(id,{pwdHash:h,pwd:''});if(!ok){err.textContent='Could not save the lock to the F2S server. Try again.';return}egToast('Group locked with a password');close(true)}
+   if(e.target.closest('.egpw-save')){const p=a.value,q=b.value;if(p.length<4){err.textContent='Use at least 4 characters.';return}if(p!==q){err.textContent='Passwords do not match.';return}const h=await egHash(id,p);const ok=await egOvSave(id,{pwdHash:h,pwd:''});if(!ok){err.textContent='Could not save the lock to the F2S server: '+(window.__egLastErr||'Try again.');return}egToast('Group locked with a password');close(true)}
   });
   w.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();w.querySelector('.egpw-save').click()}})})}
  function egUnlockDialog(g,hash){return new Promise(res=>{const id=String(g.id);let fails=0,until=0;
@@ -34898,8 +34974,8 @@ async function egDeleteGroup(id,ownerId){
   w.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();go()}})})}
  async function egGate(g){const id=String(g.id);if(!g.isDefault){try{await egPullSettings()}catch(_){}}const o=egOv(id);if(g.isDefault||!o.pwdHash)return true;
   if(memberships.includes(id))return true;
-  try{if(await isAdmin())return true}catch(_){}
-  try{const u=await dbUser();if(u){if(o.creatorId&&String(o.creatorId)===String(u.id))return true;const r=(o.roles||{})[u.id];if(r==='leader')return true}}catch(_){}
+  try{if(await egIsSuper())return true}catch(_){}
+  try{const u=await dbUser();if(u){if((o.creatorId||g.creatorId)&&String(o.creatorId||g.creatorId)===String(u.id))return true;const r=(o.roles||{})[u.id];if(r==='leader')return true}}catch(_){}
   if(g.leader&&displayName()&&String(g.leader)===displayName())return true;
   {const t=egUnlTs()[id];if(egUnl()[id]===o.pwdHash&&t&&Date.now()-t<300000)return true}
   return egUnlockDialog(g,o.pwdHash)}
@@ -34921,8 +34997,8 @@ async function egDeleteGroup(id,ownerId){
   host.onclick=e=>{if(e.target===host)host.classList.remove('open')};
   const cur=()=>Object.assign({},g,egOv(g.id));
   const rows=()=>{const c=cur(),uid=egMeUid(),nk=egNickOf(g.id,uid),n=Math.max(Number(c.members)||0,joinedRoster.length);
-   const lid=Object.keys(c.roles||{}).find(k=>c.roles[k]==='leader'),lr=lid&&joinedRoster.find(x=>String(x.user_id)===lid);
-   const leader=(lr&&((lr.display_name&&lr.display_name!=='F2Sian'?lr.display_name:lr.name)||''))||c.leader||'—';
+   const lnames=egLeaderUids(g.id).map(l=>{const lr=joinedRoster.find(x=>String(x.user_id)===l);return lr&&((lr.display_name&&lr.display_name!=='F2Sian'?lr.display_name:lr.name)||'')}).filter(Boolean);
+   const leader=lnames.length?lnames.join(', '):(c.leader||'—');
    const cap=egIsCustom(g.id)&&(c.capacity||0)?n+'/'+c.capacity:n+' members';
    const out=[['Personal settings',[['nick','Group profile',nk||'Set nickname']]],
     ['Group info',[['intro','Group introduction/rules',(c.description||'').slice(0,18)||'Not set'],['leader','Group leader',leader,0,1]]],
@@ -35331,7 +35407,7 @@ async function egDeleteGroup(id,ownerId){
     id:'custom-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),
     name,category:String(f.get('category')),goal:Number(f.get('goal'))||5,
     capacity:Number(f.get('capacity'))||30,members:0,leader:resolved||displayName()||'Group leader',
-    description:String(f.get('description')||'').trim(),started:new Date().toISOString().slice(0,10)
+    description:String(f.get('description')||'').trim(),started:new Date().toISOString().slice(0,10),creatorId:String(u.id)
    };
    groups.push(g);
    const published=await egPushGroup(g);
@@ -35340,7 +35416,7 @@ async function egDeleteGroup(id,ownerId){
     egNotice('Group could not be published to all members. No group was created.\n\n'+(published&&published.error||'Unknown database error'));
     return;
    }
-   const joined=await dbJoin(g.id);try{if(joined&&joined.ok)egOvSave(g.id,{creatorId:u.id})}catch(_){}
+   const joined=await dbJoin(g.id);
    if(!joined||!joined.ok){
     const rolledBack=await egDeleteGroup(g.id,u.id);
     groups=groups.filter(x=>x.id!==g.id);
@@ -35348,8 +35424,7 @@ async function egDeleteGroup(id,ownerId){
     return;
    }
    const uid=String(u.id);
-   const roles={};roles[uid]='leader';
-   egOvSave(g.id,{roles,rolesManaged:true,leader:g.leader});
+   await egSetCreatorLeader(g.id,uid,g.leader);
    memberships=[...new Set([...memberships,g.id])];
    save();egOrdSave([g.id,...egOrd().filter(x=>x!==g.id)]);
    form.reset();$('egCreateModal').classList.remove('open');tab='mine';render();
