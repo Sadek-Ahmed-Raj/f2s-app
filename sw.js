@@ -1,8 +1,8 @@
 /* F2S offline-first service worker. Bump VERSION on every deploy. */
-const VERSION = 'f2s-v7';
+const VERSION = 'f2s-v9';
 const SHELL = VERSION + '-shell';
 const RUNTIME = 'f2s-runtime'; // not versioned: CDN libraries survive deploys, so offline never loses React/Babel/Supabase
-const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png'];
+const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png'];
 // Third-party files the app needs offline (pre-cached on install)
 const CDN = [
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
@@ -97,4 +97,38 @@ self.addEventListener('fetch', (e) => {
   );
 });
 
-/* Push notifications and notificationclick: keep your existing code below, unchanged */
+/* ---------- Push notifications (heads-up capable) ---------- */
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(
+    self.registration.showNotification(d.title || 'F2S', {
+      body: d.body || '',
+      icon: './icon-192.png',
+      badge: './icon-192.png',
+      tag: d.tag || 'f2s',
+      renotify: true,
+      requireInteraction: true,
+      silent: false,
+      vibrate: [200, 100, 200],
+      timestamp: Date.now(),
+      data: { url: d.url || './#study' },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const target = new URL((e.notification.data && e.notification.data.url) || './', self.registration.scope).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.startsWith(self.registration.scope) && 'focus' in c) {
+          if ('navigate' in c) c.navigate(target).catch(() => null);
+          return c.focus();
+        }
+      }
+      return self.clients.openWindow(target);
+    })
+  );
+});
