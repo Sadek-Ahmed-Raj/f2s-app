@@ -5610,7 +5610,7 @@ aside, nav, [class*="sidebar"], [class*="section-rail"] {
 
 <!-- F2S Progressive Web App -->
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <meta name="theme-color" content="#080808">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -21553,7 +21553,7 @@ body.f2s-feed-exclusive #f2sMoreMenu{z-index:2147482000!important}
       <div class="f2s-install-card">
         <div class="f2s-install-glow"></div>
         <button type="button" class="f2s-install-close" aria-label="Close">×</button>
-        <div class="f2s-install-brand"><img class="f2s-install-logo-img" src="${typeof IMG_F2S_LOGO!=='undefined'?IMG_F2S_LOGO:'./icons/icon-192.png'}" alt="F2S Logo"></div>
+        <div class="f2s-install-brand"><img class="f2s-install-logo-img" src="${typeof IMG_F2S_LOGO!=='undefined'?IMG_F2S_LOGO:'./icon-192.png'}" alt="F2S Logo"></div>
         <div class="f2s-install-kicker">A better way to stay consistent</div>
         <h2 class="f2s-install-title" id="f2sInstallNudgeTitle">Take F2S With You</h2>
         <p class="f2s-install-copy">Install the F2S app for a smoother, focused experience. Keep your daily journey just one tap away.</p>
@@ -36744,7 +36744,7 @@ body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-menu-popover:not([hidden
  /* Notifications (service-worker based so they also show when the tab is in the background) */
  function notify(title,body,tag,url){
   if(!('Notification' in window)||Notification.permission!=='granted')return;
-  var o={body:body,icon:'./icons/icon-192.png',badge:'./icons/icon-192.png',tag:tag,renotify:true,vibrate:[200,100,200],data:{url:url||'./#study'}};
+  var o={body:body,icon:'./icon-192.png',badge:'./icon-192.png',tag:tag,renotify:true,vibrate:[200,100,200],data:{url:url||'./#study'}};
   var fallback=function(){try{new Notification(title,o)}catch(_){}};
   try{if(navigator.serviceWorker&&navigator.serviceWorker.ready){navigator.serviceWorker.ready.then(function(r){return r.showNotification(title,o)}).catch(fallback);return}}catch(_){}
   fallback();
@@ -37316,6 +37316,352 @@ body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-menu-popover:not([hidden
 })();
 </script>
 
+<script>
+/* F2S App Blocker bridge.
+   Android app (Capacitor): real blocking. Browser/PWA: UI preview only (mock plugin). */
+(function () {
+  'use strict';
+  if (window.__f2sBlockerLoaded) return;          /* never run twice */
+  window.__f2sBlockerLoaded = true;
+  var noteN = 0;
+  window.addEventListener('error', function (e) { note('JS error: ' + (e && e.message) + ' @' + (e && e.lineno), 20000); });
+  note('blocker.js started', 4000);
+
+  /* tiny status toast so we can see what happened on the phone */
+  function note(t, ms) {
+    try {
+      var off = 90 + 40 * (noteN++ % 4);
+      var d = document.createElement('div');
+      d.textContent = t;
+      d.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(' + off + 'px + env(safe-area-inset-bottom,0px));' +
+        'z-index:2147483647;background:rgba(15,25,20,.94);color:#bff0d2;border:1px solid #2c4a3a;border-radius:999px;' +
+        'padding:8px 14px;font:600 12px Inter,system-ui,sans-serif;pointer-events:none;max-width:90vw;text-align:center';
+      (document.body || document.documentElement).appendChild(d);
+      setTimeout(function () { try { d.remove(); } catch (e) {} }, ms || 3500);
+    } catch (e) {}
+  }
+
+  var C = window.Capacitor;
+  var IS_NATIVE = !!(C && C.isNativePlatform && C.isNativePlatform());
+  var AB;
+
+  /* ---------- get the native plugin, or a mock in the browser ---------- */
+  if (IS_NATIVE) {
+    note('Capacitor found', 3000);
+    try {
+      if (typeof C.registerPlugin === 'function') {
+        AB = C.registerPlugin('AppBlocker');
+      } else if (C.Plugins && C.Plugins.AppBlocker) {
+        AB = C.Plugins.AppBlocker;
+      } else {
+        note('AppBlocker plugin not registered natively', 20000);
+        return;
+      }
+    } catch (e) { note('registerPlugin failed: ' + e.message, 20000); return; }
+    if (!AB) { note('AppBlocker plugin missing', 20000); return; }
+  } else {
+    /* Web/PWA preview: UI is visible, but nothing is really blocked */
+    var okp = function () { return Promise.resolve({}); };
+    AB = {
+      getStatus: function () { return Promise.resolve({ overlay: true, usage: true, notifications: true, active: false }); },
+      start: okp, stop: okp,
+      openOverlaySettings: okp, openUsageSettings: okp,
+      requestNotifications: okp, openAppSettings: okp, openMiuiPermissions: okp,
+      getInstalledApps: function () {
+        return Promise.resolve({ apps: [
+          { pkg: 'demo.quran', name: 'Quran' },
+          { pkg: 'demo.calc', name: 'Calculator' },
+          { pkg: 'demo.dict', name: 'Dictionary' },
+          { pkg: 'demo.notes', name: 'Notes' },
+          { pkg: 'demo.clock', name: 'Clock' }
+        ] });
+      }
+    };
+  }
+
+  /* Change this link if the APK is hosted somewhere else (e.g. a GitHub Release or Drive direct link) */
+  var APK_URL = 'https://github.com/Sadek-Ahmed-Raj/f2s/raw/main/app-debug.apk';
+  var KEY = 'f2s_blocker_v1';
+  function load() {
+    try { var o = JSON.parse(localStorage.getItem(KEY) || '{}'); return { enabled: !!o.enabled, allowed: Array.isArray(o.allowed) ? o.allowed : [] }; }
+    catch (e) { return { enabled: false, allowed: [] }; }
+  }
+  /* IndexedDB backup: survives if something wipes localStorage */
+  var DBN = 'f2s_blocker_db', STN = 'kv';
+  function idbOpen(cb) {
+    try {
+      var r = indexedDB.open(DBN, 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore(STN); };
+      r.onsuccess = function () { cb(r.result); };
+      r.onerror = function () { cb(null); };
+    } catch (e) { cb(null); }
+  }
+  function idbSet(v) {
+    idbOpen(function (db) {
+      if (!db) return;
+      try { var tx = db.transaction(STN, 'readwrite'); tx.objectStore(STN).put(v, KEY); tx.oncomplete = function () { db.close(); }; } catch (e) {}
+    });
+  }
+  function idbGet(cb) {
+    idbOpen(function (db) {
+      if (!db) return cb(null);
+      try {
+        var q = db.transaction(STN, 'readonly').objectStore(STN).get(KEY);
+        q.onsuccess = function () { db.close(); cb(q.result || null); };
+        q.onerror = function () { cb(null); };
+      } catch (e) { cb(null); }
+    });
+  }
+  function save(s) {
+    var raw = JSON.stringify(s);
+    try { localStorage.setItem(KEY, raw); } catch (e) {}
+    idbSet(raw);
+  }
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  var S = load();          // { enabled, allowed:[{pkg,name}] }
+  var perms = { overlay: false, usage: false, notifications: true, active: false };
+  var nativeActive = false;
+  var readyNoted = false, errNoted = false;
+
+  /* If localStorage lost the list, restore it from the IndexedDB backup */
+  var hadLS = false;
+  try { hadLS = !!localStorage.getItem(KEY); } catch (e) {}
+  idbGet(function (raw) {
+    if (!raw) { if (!hadLS) idbSet(JSON.stringify(S)); return; }
+    if (hadLS) return;
+    try {
+      var o = JSON.parse(raw);
+      S.enabled = !!o.enabled;
+      S.allowed = Array.isArray(o.allowed) ? o.allowed : [];
+      try { localStorage.setItem(KEY, raw); } catch (e) {}
+      note('Restored ' + S.allowed.length + ' allowed apps', 4000);
+      try { render(); } catch (e) {}
+    } catch (e) {}
+  });
+  if (IS_NATIVE) note('Saved allowed apps: ' + S.allowed.length, 3000);
+
+  /* ---------- timer watcher: start/stop the native blocker with the main study timer ---------- */
+  function timerRunning() {
+    try { return !!(window.__f2sMainTimerState && window.__f2sMainTimerState().running); } catch (e) { return false; }
+  }
+  function ready() { return perms.overlay && perms.usage; }
+
+  function refreshPerms() {
+    return AB.getStatus().then(function (p) {
+      perms = p; nativeActive = !!p.active;
+      if (IS_NATIVE && !readyNoted) { readyNoted = true; note('App Blocker ready', 3000); }
+      return p;
+    }).catch(function (e) {
+      if (!errNoted) { errNoted = true; note('getStatus failed: ' + (e && e.message ? e.message : e), 15000); }
+      return perms;
+    });
+  }
+
+  function sync() {
+    if (!IS_NATIVE) return;   /* browser preview: never block anything */
+    var want = S.enabled && timerRunning() && ready();
+    if (want && !nativeActive) {
+      nativeActive = true;
+      AB.start({ allowed: S.allowed.map(function (a) { return a.pkg; }), failsafeMinutes: 360 })
+        .catch(function () { nativeActive = false; });
+    } else if (!want && nativeActive) {
+      nativeActive = false;
+      AB.stop().catch(function () {});
+    }
+  }
+  setInterval(sync, 1000);
+
+  /* Re-read permission state whenever the app comes back to the front (after Settings screens). */
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') refreshPerms().then(function () { render(); sync(); });
+  });
+  refreshPerms();
+
+  /* ---------- panel UI ---------- */
+  var css = document.createElement('style');
+  css.textContent =
+    '#f2sAbRoot{position:fixed;inset:0;z-index:2147483000;background:#0b0f0d;color:#e6efe9;display:none;flex-direction:column;font-family:Inter,system-ui,sans-serif;font-size:13px;-webkit-font-smoothing:antialiased}' +
+    '#f2sAbRoot.open{display:flex}' +
+    '#f2sAbRoot header{display:flex;align-items:center;gap:8px;padding:max(10px,env(safe-area-inset-top)) 12px 9px;border-bottom:1px solid rgba(255,255,255,.07)}' +
+    '#f2sAbRoot header b{font-size:15px;font-weight:650;letter-spacing:.01em;flex:1}' +
+    '#f2sAbRoot .x{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);color:#cfe0d5;width:30px;height:30px;border-radius:9px;font-size:16px;line-height:1;padding:0;cursor:pointer}' +
+    '#f2sAbBody{flex:1;overflow:auto;padding:10px 12px calc(18px + env(safe-area-inset-bottom))}' +
+    '.abCard{background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:2px 12px;margin-bottom:8px}' +
+    '.abHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0 3px}' +
+    '.abCard h4{margin:0;font-size:9.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#7d8f85}' +
+    '.abCard h4 em{font-style:normal;color:#5f7368;margin-left:4px;letter-spacing:.04em}' +
+    '.abNote{margin:0;padding:0 0 6px;font-size:11px;color:#7d8f85;line-height:1.45}' +
+    '.abRow{display:flex;align-items:center;gap:10px;min-height:34px;padding:3px 0;border-top:1px solid rgba(255,255,255,.05)}' +
+    '.abRow.first{border-top:0;padding:8px 0}' +
+    '.abRow span{flex:1;font-size:12.5px;color:#d5e2da}' +
+    '.abRow .abTitle{display:block;font-size:13px;font-weight:650;color:#e6efe9}' +
+    '.abRow .abSub{display:block;font-size:11px;font-weight:400;color:#7d8f85;line-height:1.45;margin-top:2px}' +
+    '.abBtn{background:#3fb8a8;color:#04120f;border:0;border-radius:8px;padding:6px 12px;font-weight:650;font-size:11.5px;line-height:1.2;cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent}' +
+    '.abBtn.ghost{background:rgba(255,255,255,.06);color:#c6d6cc;border:1px solid rgba(255,255,255,.09)}' +
+    '.abBtn.sm{padding:4px 10px;font-size:11px;border-radius:7px}' +
+    '.abOk{color:#5fd39a;font-weight:650;font-size:11.5px;font-style:normal}' +
+    '.abSw{position:relative;width:38px;height:22px;background:#2a3830;border-radius:99px;border:0;flex:none;padding:0;cursor:pointer}' +
+    '.abSw i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.15s}' +
+    '.abSw.on{background:#3fb8a8}.abSw.on i{left:19px}' +
+    '.abApp{display:flex;align-items:center;gap:10px;min-height:34px;padding:3px 0;border-top:1px solid rgba(255,255,255,.05)}' +
+    '.abApp img{width:26px;height:26px;border-radius:7px;background:#16201a;flex:none}' +
+    '.abApp span{flex:1;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.abChk{width:20px;height:20px;border-radius:6px;border:1.5px solid #3b4d42;background:transparent;color:#04120f;font-size:12px;line-height:1;padding:0;flex:none}' +
+    '.abChk.on{background:#3fb8a8;border-color:#3fb8a8}' +
+    '#f2sAbSearch{width:100%;box-sizing:border-box;background:#0f1713;border:1px solid rgba(255,255,255,.1);border-radius:10px;color:#e8efe9;padding:9px 11px;font-size:13px;margin-bottom:6px;outline:none}' +
+    '#f2sAbSearch:focus{border-color:rgba(130,215,170,.45)}' +
+    '.abEmpty{color:#6f8578;font-size:11.5px;text-align:center;padding:10px 0 12px}';
+  document.head.appendChild(css);
+
+  var root = document.createElement('div');
+  root.id = 'f2sAbRoot';
+  root.innerHTML = '<header><button class="x" id="f2sAbBack" aria-label="Back">\u2039</button><b>App Blocker</b></header><div id="f2sAbBody"></div>';
+  document.body.appendChild(root);
+  root.querySelector('#f2sAbBack').onclick = function () { if (pickerOpen) { pickerOpen = false; render(); } else close(); };
+
+  var pickerOpen = false, installed = null, loadingApps = false, query = '';
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  function open() { root.classList.add('open'); pickerOpen = false; refreshPerms().then(render); render(); }
+  function close() { root.classList.remove('open'); try { window.f2ssSettings && window.f2ssSettings.refresh(); } catch (e) {} }
+
+  function permRow(label, ok, btnText, fn) {
+    return '<div class="abRow"><span>' + label + '</span>' +
+      (ok ? '<em class="abOk">\u2713 On</em>' : '<button class="abBtn sm" data-perm="' + fn + '">' + btnText + '</button>') + '</div>';
+  }
+
+  function render() {
+    var B = root.querySelector('#f2sAbBody');
+    if (!B) return;
+    if (pickerOpen) return renderPicker(B);
+
+    var h = '';
+    if (!IS_NATIVE) h += '<div class="abCard"><div class="abRow first"><span><span class="abTitle">Web preview</span><span class="abSub">Real blocking works only in the Android app. After download, allow \u201CInstall unknown apps\u201D if asked.</span></span>' +
+      '<a class="abBtn sm" style="text-decoration:none" href="' + esc(APK_URL) + '" target="_blank" rel="noopener" download="F2S.apk">\u2B07 APK</a></div></div>';
+    h += '<div class="abCard"><div class="abRow first"><span><span class="abTitle">Block other apps while studying</span>' +
+      '<span class="abSub">Active only while the main study timer runs. Breaks, pause and prayer time are never blocked.</span></span>' +
+      '<button class="abSw' + (S.enabled ? ' on' : '') + '" id="abToggle" aria-label="Toggle"><i></i></button></div></div>';
+
+    h += '<div class="abCard"><div class="abHead"><h4>Permissions</h4></div><p class="abNote">Android asks for these once. Enable each, then return here.</p>' +
+      permRow('Display over other apps', perms.overlay, 'Allow', 'overlay') +
+      permRow('Usage access', perms.usage, 'Allow', 'usage') +
+      permRow('Notifications (focus mode)', perms.notifications, 'Allow', 'notif') +
+      '<div class="abRow"><span>Pop-up windows (Xiaomi)</span><button class="abBtn sm" data-perm="miui">Open</button></div>' +
+      '<div class="abRow"><span class="abSub" style="margin:0">Xiaomi / MIUI: allow background pop-ups and set Battery saver to \u201CNo restrictions\u201D.</span><button class="abBtn ghost sm" data-perm="app">App settings</button></div></div>';
+
+    h += '<div class="abCard"><div class="abHead"><h4>Allowed apps<em>' + S.allowed.length + '</em></h4><button class="abBtn sm" id="abAdd">+ Add</button></div>' +
+      '<p class="abNote">F2S, Phone and your home screen are always allowed.</p>';
+    if (!S.allowed.length) h += '<div class="abEmpty">No allowed apps yet.</div>';
+    S.allowed.forEach(function (a) {
+      h += '<div class="abApp"><span>' + esc(a.name) + '</span><button class="abBtn ghost sm" data-rm="' + esc(a.pkg) + '">Remove</button></div>';
+    });
+    h += '</div>';
+
+    B.innerHTML = h;
+
+    B.querySelector('#abToggle').onclick = function () {
+      if (!S.enabled && !ready()) { toastMsg('Turn on the permissions first.'); }
+      S.enabled = !S.enabled; save(S); render(); sync();
+    };
+    B.querySelectorAll('[data-perm]').forEach(function (b) {
+      b.onclick = function () {
+        var k = b.getAttribute('data-perm');
+        if (k === 'overlay') AB.openOverlaySettings();
+        else if (k === 'usage') AB.openUsageSettings();
+        else if (k === 'notif') AB.requestNotifications().then(function () { setTimeout(function () { refreshPerms().then(render); }, 600); });
+        else if (k === 'miui') {
+          var pr = null;
+          try { if (typeof AB.openMiuiPermissions === 'function') pr = AB.openMiuiPermissions(); } catch (e) { pr = null; }
+          if (pr && typeof pr.catch === 'function') pr.catch(function () { AB.openAppSettings(); });
+          else if (!pr) AB.openAppSettings();
+        }
+        else AB.openAppSettings();
+      };
+    });
+    B.querySelectorAll('[data-rm]').forEach(function (b) {
+      b.onclick = function () {
+        var p = b.getAttribute('data-rm');
+        S.allowed = S.allowed.filter(function (a) { return a.pkg !== p; });
+        save(S); render(); if (nativeActive) { nativeActive = false; AB.stop().catch(function () {}); }
+      };
+    });
+    B.querySelector('#abAdd').onclick = function () { pickerOpen = true; query = ''; loadApps(); render(); };
+  }
+
+  function loadApps() {
+    if (installed || loadingApps) return;
+    loadingApps = true;
+    AB.getInstalledApps().then(function (r) { installed = r.apps || []; loadingApps = false; if (pickerOpen) render(); })
+      .catch(function () { installed = []; loadingApps = false; if (pickerOpen) render(); });
+  }
+
+  function renderPicker(B) {
+    var chosen = {};
+    S.allowed.forEach(function (a) { chosen[a.pkg] = 1; });
+    var h = '<input id="f2sAbSearch" placeholder="Search apps" value="' + esc(query) + '" autocomplete="off">';
+    if (!installed) h += '<div class="abEmpty">Loading apps\u2026</div>';
+    else {
+      var q = query.trim().toLowerCase();
+      var list = installed.filter(function (a) { return !q || a.name.toLowerCase().indexOf(q) > -1; });
+      if (!list.length) h += '<div class="abEmpty">No apps found.</div>';
+      list.forEach(function (a) {
+        h += '<div class="abApp" data-pkg="' + esc(a.pkg) + '">' +
+          (a.icon ? '<img src="data:image/png;base64,' + a.icon + '" alt="">' : '<img alt="">') +
+          '<span>' + esc(a.name) + '</span><button class="abChk' + (chosen[a.pkg] ? ' on' : '') + '">' + (chosen[a.pkg] ? '\u2713' : '') + '</button></div>';
+      });
+    }
+    h += '<div style="position:sticky;bottom:0;padding-top:8px;background:linear-gradient(transparent,#0b0f0d 40%)"><button class="abBtn" style="width:100%;padding:10px;font-size:12.5px" id="abDone">Done</button></div>';
+    B.innerHTML = h;
+
+    var inp = B.querySelector('#f2sAbSearch');
+    inp.oninput = function () {
+      query = inp.value;
+      var pos = inp.selectionStart; render();
+      var n = root.querySelector('#f2sAbSearch'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} }
+    };
+    B.querySelectorAll('[data-pkg]').forEach(function (row) {
+      row.onclick = function () {
+        var p = row.getAttribute('data-pkg');
+        var i = -1; S.allowed.forEach(function (a, k) { if (a.pkg === p) i = k; });
+        if (i > -1) S.allowed.splice(i, 1);
+        else { var app = installed.filter(function (a) { return a.pkg === p; })[0]; if (app) S.allowed.push({ pkg: app.pkg, name: app.name }); }
+        save(S);
+        var chk = row.querySelector('.abChk'), on = i === -1;
+        chk.classList.toggle('on', on); chk.textContent = on ? '\u2713' : '';
+        if (nativeActive) { nativeActive = false; AB.stop().catch(function () {}); } /* restarts with new list on next sync */
+      };
+    });
+    B.querySelector('#abDone').onclick = function () { pickerOpen = false; render(); };
+  }
+
+  function toastMsg(t) { try { if (window.f2sAlert) window.f2sAlert(t); else alert(t); } catch (e) {} }
+
+  /* ---------- add the row to Study Settings ---------- */
+  function addRow() {
+    if (!window.f2ssSettings || !window.f2ssSettings.add) return false;
+    window.f2ssSettings.add({
+      id: 'appblock', icon: '\uD83D\uDD12', title: 'App Blocker',
+      sub: function () {
+        if (!S.enabled) return 'Off \u00B7 block other apps while studying';
+        return 'On \u00B7 ' + S.allowed.length + ' allowed app' + (S.allowed.length === 1 ? '' : 's');
+      },
+      onOpen: open
+    });
+    return true;
+  }
+  var tries = 0;
+  (function wait() {
+    if (addRow()) { if (IS_NATIVE) note('App Blocker row added', 3000); return; }
+    if (IS_NATIVE && ++tries === 20) note('App Blocker: waiting for Study Settings...', 6000);
+    if (++tries > 1200) return;
+    setTimeout(wait, 500);
+  })();
+
+  window.__f2sBlocker = { open: open, state: S };
+})();
+
+</script>
 </body>
 
 <style id="f2ss-time-picker-overflow-fix-v4">
