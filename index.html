@@ -37111,7 +37111,22 @@ body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-menu-popover:not([hidden
  function draw(){var o=document.getElementById('f2sPwaFx');if(!o)return;var sh=o.querySelector('.fx-sh'),bd=o.querySelector('.fx-body'),y=bd?bd.scrollTop:0;sh.innerHTML=inner();bd=o.querySelector('.fx-body');if(bd)bd.scrollTop=y}
  var keyH=null,prevOv='';
  function close(){var o=document.getElementById('f2sPwaFx');if(o)o.remove();document.body.style.overflow=prevOv;if(keyH){document.removeEventListener('keydown',keyH);keyH=null}}
- function askPerm(){if(!('Notification' in window)){msg('Notifications are not supported here.');return Promise.resolve()}if(Notification.permission!=='default')return Promise.resolve();return Notification.requestPermission().then(draw)}
+ function askPerm(){if(!('Notification' in window)){msg('Notifications are not supported here.');return Promise.resolve()}if(Notification.permission!=='default')return Promise.resolve();return Notification.requestPermission().then(function(){draw();return savePush()})}
+ var VAPID_PUBLIC='BCUDEibP98lOK5vtbQCSNaqgtGfdaAxjZAMrMDfuFQi8s88jvwgSTOW-jeAClp2Z2z1PxgnGWlcy1N662mr1rXA';
+ /* Save this device's push subscription to Supabase so the server can push when the app is closed */
+ function savePush(){
+  try{
+   var c=window.f2sSupabase;
+   if(!c||!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)||Notification.permission!=='granted'||(window.f2sNet&&window.f2sNet.offline))return Promise.resolve();
+   return c.auth.getSession().then(function(r){
+    var se=r&&r.data&&r.data.session;if(!se)return;
+    return window.f2sPush.subscribe(VAPID_PUBLIC).then(function(sub){
+     return c.from('push_subscriptions').upsert({user_id:se.user.id,endpoint:sub.endpoint,subscription:sub},{onConflict:'endpoint'});
+    });
+   }).catch(function(){});
+  }catch(_){return Promise.resolve()}
+ }
+ setTimeout(savePush,6000);
 
  function onClick(e){
   var o=document.getElementById('f2sPwaFx');
