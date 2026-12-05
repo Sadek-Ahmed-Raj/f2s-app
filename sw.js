@@ -1,5 +1,5 @@
 /* F2S offline-first service worker. Bump VERSION on every deploy. */
-const VERSION = 'f2s-v9';
+const VERSION = 'f2s-v10';
 const SHELL = VERSION + '-shell';
 const RUNTIME = 'f2s-runtime'; // not versioned: CDN libraries survive deploys, so offline never loses React/Babel/Supabase
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png'];
