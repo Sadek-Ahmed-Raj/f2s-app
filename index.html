@@ -33135,6 +33135,15 @@ body:has(.f2ss-goal-modal.open) #f2sStudySystemPage .f2ss-add-task-launch,
 body:has(.f2ss-pomo-modal.open) #f2sStudySystemPage .f2ss-add-task-action,
 body:has(.f2ss-pomo-modal.open) #f2sStudySystemPage .f2ss-add-task-launch{display:none!important}
 </style>
+<style id="f2s-av-accent2">
+/* Name + study time always use the avatar colour (Study page overrides included) */
+#f2sStudySystemPage .f2s-inline-person[style*="--avc"] .f2s-inline-person-name,
+#f2sStudySystemPage .f2s-inline-person[style*="--avc"] .f2s-inline-person-time,
+#f2sEducationGroups .eg-person[style*="--avc"] .eg-personname,
+#f2sEducationGroups .eg-person[style*="--avc"] .eg-timer{color:var(--avc)!important}
+#f2sStudySystemPage .f2s-inline-person[data-idle="1"][style*="--avc"] .f2s-inline-person-name,
+#f2sStudySystemPage .f2s-inline-person[data-idle="1"][style*="--avc"] .f2s-inline-person-time{color:#8d8d8d!important}
+</style>
 <style id="f2s-av-accent">
 /* Name, study time and room switcher follow the chosen avatar colour (studying members only) */
 #f2sEducationGroups .eg-person[style*="--avc"] .eg-personname,
@@ -34318,14 +34327,15 @@ const adm=EG_ALWAYS.map(id=>groups.find(g=>g.id===id)).filter(Boolean);return [{
   if(!roomChannel||egPreview)return;
   try{const state=roomChannel.presenceState(),mine=Object.values(state).flat().find(x=>x.user_id);const auth=await window.f2sSupabase?.auth.getUser();const u=auth?.data?.user;if(!u)return;await roomChannel.track({user_id:u.id,name:roomDisplayName||displayName(),f2s_id:roomF2SId||memberId(),studying:roomActive,activity:roomActive?'studying':(roomActivity||'break'),started_at:roomActive?new Date(roomStarted).toISOString():null,timer_seconds:Math.max(0,Number(window.__f2sMainTimerState?.()?.seconds)||roomTimerSeconds||0),timer_updated_at:new Date().toISOString(),today_total_seconds:Math.max(0,Number((window.__f2sSelfDailyTotal||window.__f2sTodayStudyTotal)?.())||0),today_total_updated_at:new Date().toISOString(),updated_at:new Date().toISOString(),...(window.__f2sFlags?.presenceExtras?.()||{})})}catch(_){}
  }
- window.__f2sHeadHex=function(seed,color){const pal=['#7cc4ff','#ff9db8','#f4c76a','#b79cff','#ff9f7a','#5ee6a8','#5fd8e6','#ffb86b'];if(Number.isInteger(color)&&color>=0)return pal[color%pal.length];const sd=String(seed==null?'':seed);let hh=0;for(let i=0;i<sd.length;i++)hh=(hh*31+sd.charCodeAt(i))>>>0;return sd?pal[hh%pal.length]:pal[0]};
+ window.__f2sHeadphoneHex=function(seed,sess,avHex){const P=['#ff5c5c','#ff9f43','#ffe14d','#4ddc6a','#35d7e8','#4d8dff','#b05cff','#ff5cc8'];const hue=h=>{h=String(h||'').replace('#','');const r=(parseInt(h.slice(0,2),16)||0)/255,g=(parseInt(h.slice(2,4),16)||0)/255,b=(parseInt(h.slice(4,6),16)||0)/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;if(!d)return 0;let x=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;x*=60;return x<0?x+360:x};const ah=hue(avHex);const ok=P.filter(c=>{const d=Math.abs(hue(c)-ah);return Math.min(d,360-d)>=75});const L=ok.length?ok:P;const sd=String(seed==null?'':seed)+'|'+String(sess==null?'':sess);let h=2166136261>>>0;for(let i=0;i<sd.length;i++){h^=sd.charCodeAt(i);h=Math.imul(h,16777619)>>>0}h^=h>>>13;h=Math.imul(h,1274126177)>>>0;h^=h>>>16;return L[(h>>>0)%L.length]};
+window.__f2sHeadHex=function(seed,color){const pal=['#7cc4ff','#ff9db8','#f4c76a','#b79cff','#ff9f7a','#5ee6a8','#5fd8e6','#ffb86b'];if(Number.isInteger(color)&&color>=0)return pal[color%pal.length];const sd=String(seed==null?'':seed);let hh=0;for(let i=0;i<sd.length;i++)hh=(hh*31+sd.charCodeAt(i))>>>0;return sd?pal[hh%pal.length]:pal[0]};
  function egActivityArt0(activity,idle,seed){
   /* F2S "Study Nook" avatars: arch-window line-art, original F2S design (YPT-inspired desk idea, unique composition) */
   const ph=(-(Date.now()%2400)/1000).toFixed(2),d=' style="animation-delay:'+ph+'s"';
   const o='<svg viewBox="0 0 64 64" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round">';
   const arch='<path d="M9 58V29C9 16.5 19 7 32 7S55 16.5 55 29V58" stroke-opacity=".4" stroke-width="2.1"/><path d="M5 58H59" stroke-width="2.1"/>';
   const desk='<rect x="12" y="44" width="40" height="4" rx="1.6"/><path d="M17 48V58M47 48V58"/>';
-  const pal=['#7cc4ff','#ff9db8','#f4c76a','#b79cff','#ff9f7a','#5ee6a8','#5fd8e6','#ffb86b'];let hh=0;const sd=String(seed==null?'':seed);for(let i=0;i<sd.length;i++)hh=(hh*31+sd.charCodeAt(i))>>>0;const hc=window.__f2sAvStudyHex?window.__f2sAvStudyHex:(Number.isInteger(window.__f2sAvColor)&&window.__f2sAvColor>=0)?pal[window.__f2sAvColor%pal.length]:(sd?pal[hh%pal.length]:pal[0]);
+  const pal=['#7cc4ff','#ff9db8','#f4c76a','#b79cff','#ff9f7a','#5ee6a8','#5fd8e6','#ffb86b'];let hh=0;const sd=String(seed==null?'':seed);for(let i=0;i<sd.length;i++)hh=(hh*31+sd.charCodeAt(i))>>>0;const hc=window.__f2sHeadphoneHex(sd,window.__f2sAvSess,window.__f2sAvStudyHex||'#3fb8a8');
   const lamp='<path d="M47 44V34"/><path d="M41.5 34L43.5 26H50.5L52.5 34Z"/>';
   if(activity==='dayoff'){let dh=0;const ds=String(seed==null?'':seed);for(let i=0;i<ds.length;i++)dh=(dh*31+ds.charCodeAt(i))>>>0;const v=(Number.isInteger(window.__f2sAvVariant)&&window.__f2sAvVariant>=0&&window.__f2sAvVariant<18)?window.__f2sAvVariant:dh%3;if(v>=3&&window.__f2sFemaleDayOff&&window.__f2sFemaleDayOff[v-3])return o+arch+window.__f2sFemaleDayOff[v-3]+'</svg>';if(v===0)return o+arch+'<path d="M14 15.5A5.2 5.2 0 1 0 19 22A4.6 4.6 0 0 1 14 15.5Z" fill="#e2bd78" stroke="none"/><rect x="10" y="48" width="44" height="5" rx="1.6"/><path d="M14 53V58M50 53V58"/><rect x="12" y="43.5" width="10" height="4.5" rx="2.2"/><circle cx="17.5" cy="41" r="3.2"/><path d="M22.5 48C22.5 40.5 31 38.8 38 40.5C44 42 49 43.8 50 48"/><path d="M37 24H41L37 29H41M44 16.5H47.2L44 20.5H47.2" stroke="#b79cff" stroke-width="1.1"/></svg>';if(v===1)return o+arch+'<circle cx="46" cy="25" r="2.4" fill="#f4c76a" stroke="none"/><path d="M46 20.4V21.6M50.6 25H49.4M41.4 25H42.6M44.4 23.4l-.8-.8M47.6 23.4l.8-.8" stroke="#f4c76a" stroke-width=".9"/><path d="M32 22V52"/><path d="M15 31C15 22.5 22.5 19 30 19.5S45 22.5 45 31Z"/><path d="M15 31Q19.7 33.8 24.4 31T33.8 31T43.2 31" stroke-opacity=".8"/><path d="M14 52L22 44.5H40.5L49 52"/><path d="M14 52H49M20 52V57M43 52V57"/></svg>';return o+arch+''+desk+lamp+'<path d="M32 8.5V15" stroke-opacity=".6"/><rect x="19.5" y="15" width="25" height="11" rx="2.2"/><text x="32" y="22.8" text-anchor="middle" font-size="6.6" font-weight="700" fill="currentColor" stroke="none" font-family="sans-serif" letter-spacing=".4">OFF</text><path d="M20 39.5H30V42.5A2.6 2.6 0 0 1 27.4 44.8H22.6A2.6 2.6 0 0 1 20 42.5Z"/><path d="M30 40.5H31.6A2.2 2.2 0 0 1 31.6 44.6H29.6"/></svg>';}
   if(activity==='praying')return o+arch+'<path d="M32 12.5A8.2 8.2 0 1 0 40.6 24A7.2 7.2 0 0 1 32 12.5Z" fill="#e2bd78" stroke="none"/><path d="M43 14.5l1.1 2.4 2.6.3-1.9 1.8.5 2.6-2.3-1.3-2.3 1.3.5-2.6-1.9-1.8 2.6-.3z" fill="#e2bd78" stroke="none"/><rect x="12" y="52" width="40" height="4" rx="1.2"/><path d="M16 51.2H27"/><path d="M27 51.2L24 40"/><path d="M24 40C29 38.5 35 40 39.5 45"/><path d="M35.5 41.8L38.5 51.2H42"/><path d="M39.5 45L43 46.2"/><circle cx="46" cy="48.2" r="3"/></svg>';
@@ -34337,9 +34347,9 @@ const adm=EG_ALWAYS.map(id=>groups.find(g=>g.id===id)).filter(Boolean);return [{
 
  function egActivityArt(activity,idle,seed,opts){
   opts=opts||{};let s,wellSwap=false;{let wl=Number.isInteger(opts.wellness)?opts.wellness:null;if(wl==null&&seed!=null&&seed!=='pick'){try{const w=window.__f2sFlags?.wellnessOf?.(seed);if(Number.isInteger(w))wl=w}catch(_){}}if(wl!=null&&activity!=='dayoff'){activity='dayoff';idle=true;opts=Object.assign({},opts,{variant:wl});wellSwap=true}}
-  window.__f2sAvVariant=Number.isInteger(opts.variant)?opts.variant:-1;window.__f2sAvColor=Number.isInteger(opts.color)?opts.color:-1;window.__f2sAvStudy=Number.isInteger(opts.study)?opts.study:-1;
+  window.__f2sAvSess=opts.sess==null?null:(Date.parse(opts.sess)?Math.floor(Date.parse(opts.sess)/1000):String(opts.sess));window.__f2sAvVariant=Number.isInteger(opts.variant)?opts.variant:-1;window.__f2sAvColor=Number.isInteger(opts.color)?opts.color:-1;window.__f2sAvStudy=Number.isInteger(opts.study)?opts.study:-1;
   const scHex=(Number.isInteger(opts.scol)&&opts.scol>=1&&opts.scol<7&&(wellSwap||(!idle&&activity!=='break'&&activity!=='praying'&&activity!=='dayoff')))?['#3fb8a8','#5ee6a8','#a5c9a1','#e2bd78','#7cc4ff','#b79cff','#f09bb6'][opts.scol]:null;window.__f2sAvStudyHex=scHex;
-  try{s=egActivityArt0(activity,idle,seed)}finally{window.__f2sAvVariant=-1;window.__f2sAvColor=-1;window.__f2sAvStudy=-1;window.__f2sAvStudyHex=null}
+  try{s=egActivityArt0(activity,idle,seed)}finally{window.__f2sAvSess=null;window.__f2sAvVariant=-1;window.__f2sAvColor=-1;window.__f2sAvStudy=-1;window.__f2sAvStudyHex=null}
   if(scHex)s=s.replace('<svg ','<svg style="color:'+scHex+'" ');
   if(!wellSwap&&(activity==='break'||activity==='praying'||activity==='dayoff')){s=s.replace(/#[0-9a-fA-F]{6}/g,'#8d8d8d').replace(/currentColor/g,'#8d8d8d')}
   if(opts.warned){s=s.replace('stroke-opacity=".4" stroke-width="2.1"','stroke="#e5484d" stroke-opacity=".95" stroke-width="2.6"')}
@@ -34372,11 +34382,11 @@ const adm=EG_ALWAYS.map(id=>groups.find(g=>g.id===id)).filter(Boolean);return [{
    const elapsed=secsOf(p);
    const label=activity==='dayoff'?'Day off':activity==='praying'?'Praying':activity==='break'?'On break':'Studying';
    const idle=activity==='dayoff'||(activity==='break'&&!(elapsed>0));
-   const sig=[activity,idle?1:0,p.name||'',p._isMe?1:0,window.__f2sFlags?.sig(p,currentRoom?.id)||''].join('|');
+   const sig=[activity,idle?1:0,p.name||'',p._isMe?1:0,activity==='studying'?(p.started_at||''):'',window.__f2sFlags?.sig(p,currentRoom?.id)||''].join('|');
    let el=existing.get(id);
    if(!el||el.dataset.sig!==sig){
     const t=document.createElement('div');
-    t.innerHTML=`<div class="eg-person${p._isMe?' me':''}" data-uid="${esc(id)}" data-sig="${esc(sig)}"${(!idle&&activity==='studying')?' style="--avc:'+((Number.isInteger(fl.scol)&&fl.scol>=1&&fl.scol<7)?['#3fb8a8','#5ee6a8','#a5c9a1','#e2bd78','#7cc4ff','#b79cff','#f09bb6'][fl.scol]:'#e8f3ee')+'"':''}><div class="eg-avatar${fl.warned?' warned':''} activity-${activity==='praying'?'pray':(activity==='break'||activity==='dayoff')?'break':'study'}${idle?' idle':''}"><div class="eg-avatar-art">${egActivityArt(activity,idle,p.user_id||p.name,{variant:fl.variant,warned:fl.warned,color:fl.color,study:fl.study,scol:fl.scol})}</div>${window.__f2sFlags?.corner(p,currentRoom?.id)||''}<span class="eg-activity-orb"></span></div>${window.__f2sFlags?.bar(p,currentRoom?.id)||''}<div class="eg-personname">${esc(p.name||'F2Sian')}</div>${window.__f2sFlags?.tag(p,currentRoom?.id)||''}<div class="eg-timer">0:00:00</div><div class="eg-status">${label}</div></div>`;
+    t.innerHTML=`<div class="eg-person${p._isMe?' me':''}" data-uid="${esc(id)}" data-sig="${esc(sig)}"${(!idle&&activity==='studying')?' style="--avc:'+((Number.isInteger(fl.scol)&&fl.scol>=1&&fl.scol<7)?['#3fb8a8','#5ee6a8','#a5c9a1','#e2bd78','#7cc4ff','#b79cff','#f09bb6'][fl.scol]:'#3fb8a8')+'"':''}><div class="eg-avatar${fl.warned?' warned':''} activity-${activity==='praying'?'pray':(activity==='break'||activity==='dayoff')?'break':'study'}${idle?' idle':''}"><div class="eg-avatar-art">${egActivityArt(activity,idle,p.user_id||p.name,{variant:fl.variant,warned:fl.warned,color:fl.color,study:fl.study,scol:fl.scol,sess:p.started_at})}</div>${window.__f2sFlags?.corner(p,currentRoom?.id)||''}<span class="eg-activity-orb"></span></div>${window.__f2sFlags?.bar(p,currentRoom?.id)||''}<div class="eg-personname">${esc(p.name||'F2Sian')}</div>${window.__f2sFlags?.tag(p,currentRoom?.id)||''}<div class="eg-timer">0:00:00</div><div class="eg-status">${label}</div></div>`;
     const n=t.firstElementChild;if(el)el.replaceWith(n);else host.appendChild(n);el=n;
    }
    existing.delete(id);
@@ -35802,10 +35812,10 @@ async function egDeleteGroup(id,ownerId){
  }
  function cardHTML(R,p,a,fl,idle,nm,isSelf,sig){
   const emoji=a==='dayoff'?'🏖️':a==='praying'?'🕌':a==='break'?'☕':'📚';
-  const art=window.__f2sGroupAvatarArt?window.__f2sGroupAvatarArt(a,idle,p.user_id||nm,{variant:fl.variant,warned:fl.warned,color:fl.color,study:fl.study,scol:fl.scol}):emoji;
+  const art=window.__f2sGroupAvatarArt?window.__f2sGroupAvatarArt(a,idle,p.user_id||nm,{variant:fl.variant,warned:fl.warned,color:fl.color,study:fl.study,scol:fl.scol,sess:p.started_at}):emoji;
   const label=a==='dayoff'?'DAY OFF':a==='praying'?'PRAYING':a==='break'?'BREAK':'STUDYING';
   const G=R.gid;
-  return '<div class="f2s-inline-person" data-user-id="'+esc(p.user_id||'')+'" data-self="'+(isSelf?'1':'0')+'" data-activity="'+a+'" data-idle="'+(idle?'1':'0')+'" data-sig="'+esc(sig)+'"'+((!idle&&a==='studying')?' style="--avc:'+((Number.isInteger(fl.scol)&&fl.scol>=1&&fl.scol<7)?['#3fb8a8','#5ee6a8','#a5c9a1','#e2bd78','#7cc4ff','#b79cff','#f09bb6'][fl.scol]:'#e8f3ee')+'"':'')+'><div class="f2s-inline-avatar'+(fl.warned?' warned':'')+'">'+art+(window.__f2sFlags?.corner(p,G)||'')+'</div>'+(window.__f2sFlags?.bar(p,G)||'')+'<div class="f2s-inline-person-name">'+esc(nm)+'</div>'+(window.__f2sFlags?.tag(p,G)||'')+'<div class="f2s-inline-person-time">00:00:00</div><div class="f2s-inline-person-state">'+label+'</div></div>';
+  return '<div class="f2s-inline-person" data-user-id="'+esc(p.user_id||'')+'" data-self="'+(isSelf?'1':'0')+'" data-activity="'+a+'" data-idle="'+(idle?'1':'0')+'" data-sig="'+esc(sig)+'"'+((!idle&&a==='studying')?' style="--avc:'+((Number.isInteger(fl.scol)&&fl.scol>=1&&fl.scol<7)?['#3fb8a8','#5ee6a8','#a5c9a1','#e2bd78','#7cc4ff','#b79cff','#f09bb6'][fl.scol]:'#3fb8a8')+'"':'')+'><div class="f2s-inline-avatar'+(fl.warned?' warned':'')+'">'+art+(window.__f2sFlags?.corner(p,G)||'')+'</div>'+(window.__f2sFlags?.bar(p,G)||'')+'<div class="f2s-inline-person-name">'+esc(nm)+'</div>'+(window.__f2sFlags?.tag(p,G)||'')+'<div class="f2s-inline-person-time">00:00:00</div><div class="f2s-inline-person-state">'+label+'</div></div>';
  }
  function buildPeople(R,state){
   const raw=Object.values(state||{}).flat().filter(p=>p&&p.user_id);
@@ -35841,7 +35851,7 @@ async function egDeleteGroup(id,ownerId){
    const id=String(p.user_id||''),{fl,a}=stateOf(p),secs=secsOf(p);
    const idle=a==='dayoff'||(a==='break'&&!(secs>0));
    const nm=String(p.display_name||p.name||'F2Sian');
-   const sig=[a,idle?1:0,nm,p._isSelf?1:0,window.__f2sFlags?.sig(p,GROUP)||''].join('|');
+   const sig=[a,idle?1:0,nm,p._isSelf?1:0,a==='studying'?(p.started_at||''):'',window.__f2sFlags?.sig(p,GROUP)||''].join('|');
    let el=existing.get(id);
    if(!el||el.dataset.sig!==sig){const t=document.createElement('div');t.innerHTML=cardHTML(R,p,a,fl,idle,nm,p._isSelf,sig);const n=t.firstElementChild;if(el)el.replaceWith(n);else host.appendChild(n);el=n}
    existing.delete(id);
