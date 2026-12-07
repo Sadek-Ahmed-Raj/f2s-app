@@ -38078,16 +38078,7 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
 /* F2S: live study-timer notification (APK only). Heads-up on start/resume, ongoing on lock screen. */
 (function () {
   var cap = window.Capacitor;
-  function __stamp(t) {
-    try {
-      var b = document.getElementById('f2sTnStamp');
-      if (!b) { b = document.createElement('div'); b.id = 'f2sTnStamp';
-        b.style.cssText = 'position:fixed;left:12px;right:12px;top:60px;z-index:2147483647;background:#10261c;color:#bff0d3;border:1px solid #2f6;border-radius:10px;padding:8px 12px;font:12px/1.5 sans-serif;';
-        document.body.appendChild(b); }
-      b.textContent += (b.textContent ? ' | ' : '') + t;
-      clearTimeout(window.__f2sTnT); window.__f2sTnT = setTimeout(function () { b.remove(); }, 20000);
-    } catch (_) {}
-  }
+  function __stamp(t) { /* debug stamp disabled */ }
   __stamp('build G6 07Dec');
   __stamp('native=' + !!(cap && cap.isNativePlatform && cap.isNativePlatform()));
   try { window.addEventListener('error', function (e) { __stamp('JSerr:' + (e && e.message)); }); } catch (_) {}
@@ -38135,7 +38126,19 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
           } catch (_) { res(''); }
         };
         img.onerror = function () { res(''); };
-        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg(c));
+        var src = '';
+        try {
+          if (window.__f2sGroupAvatarArt) {
+            var sv = localStorage.getItem('f2s_study_avatar_v1:' + uid), si = (sv == null || sv === '') ? -1 : Number(sv);
+            var art = window.__f2sGroupAvatarArt('studying', false, 'pick', { study: Number.isInteger(si) ? si : -1, scol: (PAL.indexOf(c) > 0 ? PAL.indexOf(c) : undefined) });
+            if (art && art.indexOf('<svg') >= 0) {
+              art = art.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" ');
+              if (art.indexOf('style="color') < 0) art = art.replace('<svg ', '<svg style="color:' + c + '" ');
+              src = art;
+            }
+          }
+        } catch (_) {}
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src || svg(c));
       } catch (_) { res(''); }
     });
   }
@@ -38257,9 +38260,44 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
   }
   function sig(s) { return [s.lat.toFixed(3), s.lon.toFixed(3), s.method, s.school].join('|'); }
   function mkey(y, m) { return y + '-' + z(m); }
+  /* Offline fallback: local astronomical calculation (used when the cached monthly table is missing). */
+  var MP = { 1: [18, 18], 2: [15, 15], 3: [18, 17], 4: [18.5, 0], 5: [19.5, 17.5] };
+  function calcDay(d, lat, lon, method, school) {
+    var R = Math.PI / 180, sin = function (x) { return Math.sin(x * R); }, cos = function (x) { return Math.cos(x * R); }, tan = function (x) { return Math.tan(x * R); };
+    var asin = function (x) { return Math.asin(x) / R; }, acos = function (x) { return Math.acos(x) / R; }, atan2 = function (a, b) { return Math.atan2(a, b) / R; };
+    var fa = function (a) { a = a - 360 * Math.floor(a / 360); return a; }, fh = function (h) { return h - 24 * Math.floor(h / 24); };
+    var y = d.getFullYear(), m = d.getMonth() + 1, dd = d.getDate(), tz = -d.getTimezoneOffset() / 60;
+    var Y = y, M = m; if (M <= 2) { Y--; M += 12; }
+    var A = Math.floor(Y / 100), B = 2 - A + Math.floor(A / 4);
+    var jd = Math.floor(365.25 * (Y + 4716)) + Math.floor(30.6001 * (M + 1)) + dd + B - 1524.5 - lon / 360;
+    function sun(t) {
+      var D = jd + t - 2451545, g = fa(357.529 + 0.98560028 * D), q = fa(280.459 + 0.98564736 * D), L = fa(q + 1.915 * sin(g) + 0.020 * sin(2 * g));
+      var e = 23.439 - 0.00000036 * D, RA = fh(atan2(cos(e) * sin(L), cos(L)) / 15);
+      return { decl: asin(sin(e) * sin(L)), eqt: q / 15 - RA };
+    }
+    function mid(t) { return fh(12 - sun(t).eqt); }
+    function at(angle, t, ccw) {
+      var dc = sun(t).decl, v = (-sin(angle) - sin(lat) * sin(dc)) / (cos(lat) * cos(dc));
+      return mid(t) + (ccw ? -1 : 1) * acos(Math.max(-1, Math.min(1, v))) / 15;
+    }
+    function asr(t, f) {
+      var dc = sun(t).decl, ang = Math.atan(1 / (f + tan(Math.abs(lat - dc)))) / R;
+      var v = (sin(ang) - sin(lat) * sin(dc)) / (cos(lat) * cos(dc));
+      return mid(t) + acos(Math.max(-1, Math.min(1, v))) / 15;
+    }
+    var p = MP[method] || MP[1], k = tz - lon / 15;
+    var fajr = at(p[0], 5 / 24, true) + k, sunrise = at(0.833, 6 / 24, true) + k, dhuhr = mid(12 / 24) + k;
+    var asrT = asr(13 / 24, school == 1 ? 2 : 1) + k, sunset = at(0.833, 18 / 24, false) + k, maghrib = sunset;
+    var isha = p[1] ? at(p[1], 18 / 24, false) + k : maghrib + 1.5;
+    var night = fh(fajr + 24 - sunset), f = function (h) { h = fh(h); var mm = Math.floor(h * 60 + 0.5) % 1440; return z(Math.floor(mm / 60)) + ':' + z(mm % 60); };
+    return { Fajr: f(fajr), Sunrise: f(sunrise), Dhuhr: f(dhuhr), Asr: f(asrT), Sunset: f(sunset), Maghrib: f(maghrib), Isha: f(isha),
+      Midnight: f(sunset + night / 2), Firstthird: f(sunset + night / 3), Lastthird: f(sunset + 2 * night / 3) };
+  }
   function dayT(d) {
-    var cal = J(CK, {}), s = settings(); if (cal.sig !== sig(s)) return null;
-    var arr = (cal.months || {})[mkey(d.getFullYear(), d.getMonth() + 1)]; return arr ? arr[d.getDate() - 1] || null : null;
+    var cal = J(CK, {}), s = settings(), hit = null;
+    if (cal.sig === sig(s)) { var arr = (cal.months || {})[mkey(d.getFullYear(), d.getMonth() + 1)]; hit = arr ? arr[d.getDate() - 1] || null : null; }
+    if (hit) return hit;
+    try { return calcDay(d, +s.lat, +s.lon, s.method, s.school); } catch (_) { return null; }
   }
   function fetchMonth(y, m, done) {
     var s = settings(), cal = J(CK, {});
@@ -38280,7 +38318,7 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
     var d = new Date(), y = d.getFullYear(), m = d.getMonth() + 1;
     fetchMonth(y, m, function () {
       var go = function () { publish(); draw(); schedule(); };
-      if (d.getDate() >= 24) { var n = new Date(y, m, 1); fetchMonth(n.getFullYear(), n.getMonth() + 1, go); } else go();
+      var n = new Date(y, m, 1); fetchMonth(n.getFullYear(), n.getMonth() + 1, go);
     });
   }
   function publish() {
@@ -38422,7 +38460,7 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
     var bar = document.getElementById('f2sPrayBar');
     if (!bar) {
       bar = document.createElement('div'); bar.id = 'f2sPrayBar';
-      bar.innerHTML = '<div class="pbt"><i></i></div><div class="pbm"><span class="pl"></span><span class="pr"></span></div>';
+      bar.innerHTML = '<div class="pbt"><i></i></div><div class="pbm pbe" style="margin-top:4px;font-size:10.5px;letter-spacing:.02em;color:#6f8a7d"><span class="ps"></span><span class="pe"></span></div><div class="pbm"><span class="pl"></span><span class="pr"></span></div>';
     }
     if (bar.previousElementSibling !== meta) meta.parentNode.insertBefore(bar, meta.nextSibling);
     var r = rows(), fill = bar.querySelector('i'), pl = bar.querySelector('.pl'), pr = bar.querySelector('.pr');
@@ -38435,8 +38473,12 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
       fill.style.width = pct.toFixed(1) + '%';
       pl.innerHTML = '<b>' + v.cur.n + '</b> · ' + Math.floor(pct) + '% of waqt';
       pr.textContent = leftTxt(v.left) + ' left';
+      bar.querySelector('.ps').textContent = f12(v.cur.s);
+      bar.querySelector('.pe').textContent = f12(v.cur.e) + (v.cur.n === 'Fajr' ? ' · sunrise' : v.cur.n === 'Asr' ? ' · forbidden time' : '');
     } else {
       fill.style.width = '0%';
+      bar.querySelector('.ps').textContent = v.next ? 'Starts ' + f12(v.next.s) : '';
+      bar.querySelector('.pe').textContent = '';
       pl.innerHTML = 'Next: <b>' + (v.next ? v.next.n : '') + '</b>';
       pr.textContent = v.next ? 'in ' + leftTxt(v.nextIn) : '';
     }
