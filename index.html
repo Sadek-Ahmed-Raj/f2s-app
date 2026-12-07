@@ -6670,6 +6670,7 @@ const { useState, useMemo, useEffect, useRef } = React;
       "home","voices","qna","leaderboard","feed","study","challenge","profile","groups"
     ]);
     const raw = hash.replace(/^#\/?/, "").split(/[?&\/]/)[0];
+    if (raw === "qna" || raw === "voices") return "home";
     return VALID_PAGES.has(raw) ? raw : "home";
   };
 
@@ -7618,7 +7619,17 @@ function App() {
       window.removeEventListener("f2s:refresh-live", refresh);
     };
   }, []);
-  const [page, setPage] = useState("home");
+  const [page, setPageRaw] = useState("home");
+  /* Only home / voices / qna are pages of this component. Any other value (study, profile, challenge, feed...)
+     used to fall through to the Q&A branch, so signed-out visitors saw Q&A. Show Home for those instead. */
+  const setPage = (p) => setPageRaw((p === "home" || p === "voices" || p === "qna") ? p : "home");
+  useEffect(() => {
+    if ((page === "qna" || page === "voices") && !window.__f2sUserNavTs) {
+      window.__f2sCurrentPage = "home";
+      try { history.replaceState({ f2sType: "root", f2sPage: "home" }, "", "#/home"); } catch (e) {}
+      setPage("home");
+    }
+  }, [page]);
   const f2sNavigate = (nextPage) => {
     const current = window.__f2sCurrentPage || page;
     if (current === nextPage) return;
@@ -7632,6 +7643,7 @@ function App() {
       window.__f2sScrollMarkerActive = false;
     }
 
+    window.__f2sUserNavTs = Date.now();
     history.pushState(
       { f2sType: "page", f2sPage: nextPage, f2sFrom: current },
       "",
@@ -7893,7 +7905,8 @@ May Allah help us stay consistent.`;
   // It must NOT depend on `page`: re-running this effect on every page change
   // destroys the browser history stack and breaks Android Back.
   useEffect(() => {
-    const initialPage = f2sPageFromHash() || "home";
+    let initialPage = f2sPageFromHash() || "home";
+    if (initialPage === "qna" || initialPage === "voices") initialPage = "home";
 
     history.scrollRestoration = "manual";
 
@@ -15683,7 +15696,6 @@ async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap
   $('chBackHome').onclick=()=>{if(pendingDest==='feed'){pendingDest=null;openDest('feed')}else route('home')};if(pendingDest==='feed')$('chBackHome').textContent='← Back to Feed';
   shell.querySelectorAll('[data-auth-mode]').forEach(b=>b.onclick=()=>renderLogin(b.dataset.authMode));
   if($('chGoogle'))$('chGoogle').onclick=()=>f2sGoogleLogin($('chAuthStatus'));
-  try{const lg=JSON.parse(localStorage.getItem('f2s_oauth_log')||'[]');if(lg.length&&$('chAuthStatus')){const d=document.createElement('div');d.style.cssText='margin-top:14px;padding:10px;border:1px dashed #3a4a42;border-radius:10px;font:11px/1.5 monospace;color:#9fb3a8;white-space:pre-wrap;word-break:break-all';d.textContent='Google login log:\n'+lg.join('\n');$('chAuthStatus').after(d)}}catch(_){}
   $('chLoginForm').onsubmit=async e=>{
    e.preventDefault();const form=e.currentTarget,btn=form.querySelector('button[type="submit"]'),status=$('chAuthStatus'),d=new FormData(form),email=String(d.get('email')||'').trim().toLowerCase(),password=String(d.get('password')||''),name=(email.split('@')[0]||'F2Sian').replace(/[^A-Za-z0-9_. -]/g,'').slice(0,40)||'F2Sian',confirmPw=String(d.get('confirm_password')||'');
    const sb=window.f2sSupabase;if(!sb){status.textContent='Supabase is unavailable. Please try again later.';return}
@@ -38076,7 +38088,7 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
       clearTimeout(window.__f2sTnT); window.__f2sTnT = setTimeout(function () { b.remove(); }, 20000);
     } catch (_) {}
   }
-  __stamp('build 07Dec 00:56');
+  __stamp('build G6 07Dec');
   __stamp('native=' + !!(cap && cap.isNativePlatform && cap.isNativePlatform()));
   try { window.addEventListener('error', function (e) { __stamp('JSerr:' + (e && e.message)); }); } catch (_) {}
   if (!cap || !cap.isNativePlatform || !cap.isNativePlatform()) { __stamp('not native -> stop'); return; }
