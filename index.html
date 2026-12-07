@@ -2638,8 +2638,16 @@ img[alt*="Leaderboard"]{
     // Guard: never process Supabase auth hashes here
     var _h = window.location.hash || '';
     var _isAuthHash = _h.includes('access_token=') || _h.includes('type=recovery') || _h.includes('type=signup') || _h.includes('refresh_token=');
+    try {
+      window.__f2sLog = function (m) { try { var a = JSON.parse(localStorage.getItem('f2s_oauth_log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + m); localStorage.setItem('f2s_oauth_log', JSON.stringify(a.slice(-16))); } catch (e) {} };
+      var _pend0 = localStorage.getItem('f2s_oauth_pending');
+      if (_pend0 || _isAuthHash || /[?&](code|error)=/.test(location.search) || /error=/.test(_h)) {
+        window.__f2sLog('G3 load ' + location.pathname + ' hash=' + (_h.indexOf('access_token=') > -1 ? 'TOKEN' : (_h ? _h.slice(0, 90) : 'none')) + ' search=' + (location.search.slice(0, 70) || 'none') + ' pending=' + (!!_pend0));
+      }
+    } catch (e) {}
     if (_isAuthHash) {
-      // Auth hash — replace URL with #/home so popstate/routing sees a clean page
+      // Auth hash — keep a copy of the tokens (Supabase has not read them yet), then clean the URL
+      try { window.__f2sAuthHash = _h; } catch (e) {}
       history.replaceState({ f2sType: 'root', f2sPage: 'home' }, '', '#/home');
       return;
     }
@@ -12839,6 +12847,17 @@ body{overflow-x:hidden}
     SUPABASE_PUBLISHABLE_KEY
   );
   window.f2sSupabase = client;
+  try {
+    var _ah = window.__f2sAuthHash || '';
+    if (_ah) {
+      var _ap = new URLSearchParams(_ah.replace(/^#\/?/, ''));
+      if (_ap.get('access_token') && _ap.get('refresh_token')) {
+        window.__f2sAuthHashApplied = client.auth.setSession({ access_token: _ap.get('access_token'), refresh_token: _ap.get('refresh_token') }).then(function (r) { if (r && r.error) window.__f2sAuthHashErr = r.error.message || String(r.error); window.__f2sLog && window.__f2sLog('setSession ' + (r && r.error ? 'ERR ' + (r.error.message || r.error) : 'ok')); }).catch(function (e) { window.__f2sAuthHashErr = (e && e.message) || String(e); window.__f2sLog && window.__f2sLog('setSession THROW ' + window.__f2sAuthHashErr); });
+      } else if (_ap.get('error_description')) {
+        window.__f2sAuthHashErr = _ap.get('error_description');
+      }
+    }
+  } catch (_) {}
   try { window.f2sNet && window.f2sNet.attach(client); } catch (_) {}
 
   /* F2S offline read-cache: remember the last good result of read-only RPCs and serve it when the network is down. */
@@ -15596,14 +15615,14 @@ async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap
   try{
    if(status)status.textContent='Opening Google…';
    const redirectTo=F2S_NATIVE?F2S_SCHEME_URL:(location.origin+location.pathname);
-   try{localStorage.setItem('f2s_oauth_pending',JSON.stringify({dest:pendingDest||null,page:currentPage(),t:Date.now()}))}catch(_){}
+   try{localStorage.setItem('f2s_oauth_pending',JSON.stringify({dest:pendingDest||null,page:currentPage(),t:Date.now()}));localStorage.removeItem('f2s_oauth_log');window.__f2sLog&&window.__f2sLog('G3 click redirectTo='+redirectTo)}catch(_){}
    const r=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo,skipBrowserRedirect:F2S_NATIVE,queryParams:{prompt:'select_account'}}});
    if(r.error)throw r.error;
    if(F2S_NATIVE&&r.data?.url){const B=f2sPlug('Browser');if(B&&B.open)await B.open({url:r.data.url});else window.open(r.data.url,'_system')}
   }catch(err){if(status)status.textContent=String(err?.message||err)}
  }
  function f2sOAuthPending(){try{const o=JSON.parse(localStorage.getItem('f2s_oauth_pending')||'null');if(o&&Date.now()-(o.t||0)<20*60*1000)return o}catch(_){}return null}
- function f2sOAuthErr(m){try{console.warn('[F2S google]',m);toast('Google login: '+m);clearTimeout(toast.timer);toast.timer=setTimeout(()=>{try{$('f2sChToast').classList.remove('show')}catch(_){}},9000)}catch(_){}}
+ function f2sOAuthErr(m){try{window.__f2sLog&&window.__f2sLog('ERR '+m);console.warn('[F2S google]',m);toast('Google login: '+m);clearTimeout(toast.timer);toast.timer=setTimeout(()=>{try{$('f2sChToast').classList.remove('show')}catch(_){}},9000)}catch(_){}}
  function f2sOAuthClear(){try{localStorage.removeItem('f2s_oauth_pending')}catch(_){}}
  async function f2sFinishOAuthSession(){
   /* after Google sign-in: make sure an F2S profile exists, then enter the app */
@@ -15611,7 +15630,7 @@ async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap
   const _pend=f2sOAuthPending();
   try{
    const sb=window.f2sSupabase;if(!sb)return;
-   const {data:{session}}=await sb.auth.getSession();if(!session){if(_pend)f2sOAuthErr('session not found after returning from Google');return}
+   const {data:{session}}=await sb.auth.getSession();window.__f2sLog&&window.__f2sLog('finish: session='+(!!session)+' pending='+(!!_pend));if(!session){if(_pend)f2sOAuthErr('session not found after returning from Google');return}
    authUser=session.user;
    try{await fetchMemberProfile()}catch(e0){if(_pend)f2sOAuthErr('profile load failed: '+(e0&&e0.message||e0))}
    if(!memberProfile){
@@ -15622,7 +15641,7 @@ async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap
     try{await fetchMemberProfile()}catch(e1){f2sOAuthErr('profile reload failed: '+(e1&&e1.message||e1))}
    }
    if(!memberProfile){f2sOAuthErr('profile still empty after save');return}
-   challengeSyncedAt=0;state.loggedIn=true;save();f2sOAuthClear();
+   challengeSyncedAt=0;state.loggedIn=true;save();f2sOAuthClear();window.__f2sLog&&window.__f2sLog('finish: LOGGED IN');
    const pd=pendingDest||(_pend&&_pend.dest)||null;pendingDest=null;
    try{toast('Welcome, '+(memberProfile.display_name||'F2sian'))}catch(_){}
    if(pd&&(GATED_DESTS.has(pd)||pd==='feed')){setTimeout(()=>openDest(pd),0);return}
@@ -15664,6 +15683,7 @@ async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap
   $('chBackHome').onclick=()=>{if(pendingDest==='feed'){pendingDest=null;openDest('feed')}else route('home')};if(pendingDest==='feed')$('chBackHome').textContent='← Back to Feed';
   shell.querySelectorAll('[data-auth-mode]').forEach(b=>b.onclick=()=>renderLogin(b.dataset.authMode));
   if($('chGoogle'))$('chGoogle').onclick=()=>f2sGoogleLogin($('chAuthStatus'));
+  try{const lg=JSON.parse(localStorage.getItem('f2s_oauth_log')||'[]');if(lg.length&&$('chAuthStatus')){const d=document.createElement('div');d.style.cssText='margin-top:14px;padding:10px;border:1px dashed #3a4a42;border-radius:10px;font:11px/1.5 monospace;color:#9fb3a8;white-space:pre-wrap;word-break:break-all';d.textContent='Google login log:\n'+lg.join('\n');$('chAuthStatus').after(d)}}catch(_){}
   $('chLoginForm').onsubmit=async e=>{
    e.preventDefault();const form=e.currentTarget,btn=form.querySelector('button[type="submit"]'),status=$('chAuthStatus'),d=new FormData(form),email=String(d.get('email')||'').trim().toLowerCase(),password=String(d.get('password')||''),name=(email.split('@')[0]||'F2Sian').replace(/[^A-Za-z0-9_. -]/g,'').slice(0,40)||'F2Sian',confirmPw=String(d.get('confirm_password')||'');
    const sb=window.f2sSupabase;if(!sb){status.textContent='Supabase is unavailable. Please try again later.';return}
@@ -17141,7 +17161,8 @@ May Allah make this journey beneficial for both of us. Please remember me in you
  // Keep the navigation visible on every website page, but never show the old floating APK CTA.
  const originalApk=$('f2sApkInstallBtn');if(originalApk){originalApk.style.display='none';originalApk.setAttribute('aria-hidden','true')}
  function renderPasswordRecovery(){shell.classList.add('show');document.body.classList.add('f2s-challenge-open');shell.innerHTML=`<div class="f2s-ch-wrap"><div class="f2s-ch-top"><div class="f2s-ch-brand"><div class="f2s-ch-mark f2s-shared-brand-mark"><img src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><b>FAJR TO SUCCESS</b><small>ACCOUNT SECURITY</small></div></div></div><section class="f2s-ch-login"><div class="f2s-ch-kicker">PASSWORD RECOVERY</div><h1>Set a new password</h1><p>Choose a new password for your F2S account.</p><form id="chRecoveryForm" class="f2s-ch-login-form"><label class="f2s-ch-field">New password<input name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label><label class="f2s-ch-field">Confirm new password<input name="confirm" type="password" minlength="8" autocomplete="new-password" required placeholder="Enter it again"></label><button class="f2s-ch-btn primary" type="submit">Update password</button></form><p id="chRecoveryStatus" class="f2s-ch-note" role="status"></p></section></div>`;$('chRecoveryForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),password=String(f.get('password')||''),confirmPassword=String(f.get('confirm')||''),status=$('chRecoveryStatus'),btn=e.currentTarget.querySelector('button[type=submit]');if(password!==confirmPassword){status.textContent='Passwords do not match.';return}btn.disabled=true;try{const q=await window.f2sSupabase.auth.updateUser({password});if(q.error)throw q.error;status.textContent='Password updated successfully. Opening your F2S account…';await fetchMemberProfile();setTimeout(()=>{state.loggedIn=!!memberProfile;showRoute('challenge')},700)}catch(err){status.textContent='Could not update password: '+(err.message||err)}finally{btn.disabled=false}}}
- if(window.f2sSupabase){window.f2sSupabase.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY')setTimeout(renderPasswordRecovery,0)});/* hash-based duplicate recovery trigger removed — onAuthStateChange handles it */window.f2sSupabase.auth.getSession().then(async r=>{if(r.data?.session){let _pe=null;try{await fetchMemberProfile()}catch(e){_pe=e;console.warn('[F2S] Profile load:',e.message)}
+ if(window.f2sSupabase){window.f2sSupabase.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY')setTimeout(renderPasswordRecovery,0)});/* hash-based duplicate recovery trigger removed — onAuthStateChange handles it */Promise.resolve(window.__f2sAuthHashApplied).catch(()=>{}).then(()=>{if(window.__f2sAuthHashErr){try{f2sOAuthErr(window.__f2sAuthHashErr)}catch(_){}}return window.f2sSupabase.auth.getSession()}).then(async r=>{if(r.data?.session){let _pe=null;try{await fetchMemberProfile()}catch(e){_pe=e;console.warn('[F2S] Profile load:',e.message)}
+  window.__f2sLog&&f2sOAuthPending()&&window.__f2sLog('boot: session found, finishing');
   if(f2sOAuthPending()){try{await f2sFinishOAuthSession()}catch(e){console.warn('[F2S google boot]',e)}}
   /* Profile could not be loaded (no internet) but a saved sign-in exists: stay signed in, using the last saved profile. */
   if(_pe&&!memberProfile&&r.data.session.user&&(!navigator.onLine||(window.f2sNet&&window.f2sNet.offline)||/fetch|network|load failed|timeout/i.test(String(_pe.message||_pe)))){authUser=r.data.session.user;try{const c=JSON.parse(localStorage.getItem('f2s_net_mode_profile')||'null');if(c&&c.user_id===authUser.id){memberProfile=c;state.profile={name:c.display_name||'',fullName:c.full_name||'',id:c.f2s_id||'',group:c.group_name||'F2sians'}}}catch(e){}if(!state.loggedIn){state.loggedIn=true;save()}}
