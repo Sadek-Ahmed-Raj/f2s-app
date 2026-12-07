@@ -6575,6 +6575,12 @@ body.f2s-feed-exclusive .f2s-feed-post-image{background:#050907!important;border
 @media(max-width:360px){.dt5-head{flex-direction:column;align-items:stretch}.dt5-date input{width:100%}}
 @media(prefers-reduced-motion:reduce){.dt5-hero::after{animation:none;display:none}}
 </style>
+<style id="f2s-google-btn-css">
+.f2s-or{display:flex;align-items:center;gap:10px;margin:14px 0 2px;color:#7f948a;font-size:11px;letter-spacing:.14em;text-transform:uppercase}
+.f2s-or:before,.f2s-or:after{content:"";flex:1;height:1px;background:#202725}
+.f2s-google-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:12px;padding:13px 14px;border-radius:14px;border:1px solid #2c3a34;background:#fff;color:#1f1f1f;font-weight:700;font-size:14px;cursor:pointer}
+.f2s-google-btn:active{transform:scale(.98)}
+</style>
 </head>
 <body>
 <div id="root"></div>
@@ -15580,14 +15586,86 @@ async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap
  async function fetchMemberProfile(){if(!window.f2sSupabase)return null;const {data:{user}}=await window.f2sSupabase.auth.getUser();authUser=user||null;if(!authUser)return null;let q=await window.f2sSupabase.from('f2s_member_profiles').select('user_id,display_name,full_name,group_name,f2s_id,verified,created_at,updated_at,bio,institution,subject,bio_public,institution_public,subject_public').eq('user_id',authUser.id).maybeSingle();if(q.error&&/bio|institution|subject/i.test(String(q.error.message||'')))q=await window.f2sSupabase.from('f2s_member_profiles').select('user_id,display_name,full_name,group_name,f2s_id,verified,created_at,updated_at').eq('user_id',authUser.id).maybeSingle();if(q.error)throw q.error;memberProfile=q.data||null;if(memberProfile){try{localStorage.setItem('f2s_net_mode_profile',JSON.stringify(memberProfile))}catch(e){}state.profile={name:memberProfile.display_name||'',fullName:memberProfile.full_name||'',id:memberProfile.f2s_id||'',group:memberProfile.group_name||'F2sians'};state.loggedIn=true;save()}else{/* Preserve the current local profile/session UI during a transient or mismatched profile lookup; do not force the onboarding screen here. */if(authUser){state.loggedIn=!!state.loggedIn;}}return memberProfile}
  async function f2sLogoutAccount(){if(!await f2sConfirm('Log out of your F2S account on this device? You can sign in again with your registered email and password.'))return;try{if(window.f2sSupabase?.auth){const r=await window.f2sSupabase.auth.signOut({scope:'local'});if(r.error)throw r.error}}catch(err){toast('Logout failed: '+(err.message||err));return}try{localStorage.removeItem('f2s_net_mode_profile')}catch(e){}memberProfile=null;authUser=null;state={...defaultState,profile:{...defaultState.profile},days:{},challenges:[{id:'current-default',kind:'current',...defaultState.challenge},{id:'gold-default',kind:'locked',...defaultState.challenge2,unlockStreak:15}],challengeRecords:{},joinedChallengeIds:[],activeChallengeId:null};save();try{feedProfile=null;feedUserId=null;feedLastSync=0}catch(e){}shell.classList.remove('show');document.body.classList.remove('f2s-challenge-open');history.pushState({f2sType:'page',f2sPage:'home'},'','#/home');window.__f2sCurrentPage='home';window.dispatchEvent(new PopStateEvent('popstate',{state:{f2sType:'page',f2sPage:'home'}}));updateNav();toast('You have been logged out.');}
  window.f2sLogoutAccount=f2sLogoutAccount;
+
+ /* ---- Google login (web redirect, or system browser + custom scheme in the APK) ---- */
+ const F2S_NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+ function f2sPlug(n){try{const C=window.Capacitor;if(C.Plugins&&C.Plugins[n])return C.Plugins[n];if(C.registerPlugin)return C.registerPlugin(n)}catch(_){}return null}
+ const F2S_SCHEME_URL='com.fajr2success.f2s://auth';
+ async function f2sGoogleLogin(status){
+  const sb=window.f2sSupabase;if(!sb){if(status)status.textContent='Supabase is unavailable. Please try again later.';return}
+  try{
+   if(status)status.textContent='Opening Google…';
+   const redirectTo=F2S_NATIVE?F2S_SCHEME_URL:(location.origin+location.pathname);
+   try{localStorage.setItem('f2s_oauth_pending',JSON.stringify({dest:pendingDest||null,page:currentPage(),t:Date.now()}))}catch(_){}
+   const r=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo,skipBrowserRedirect:F2S_NATIVE,queryParams:{prompt:'select_account'}}});
+   if(r.error)throw r.error;
+   if(F2S_NATIVE&&r.data?.url){const B=f2sPlug('Browser');if(B&&B.open)await B.open({url:r.data.url});else window.open(r.data.url,'_system')}
+  }catch(err){if(status)status.textContent=String(err?.message||err)}
+ }
+ function f2sOAuthPending(){try{const o=JSON.parse(localStorage.getItem('f2s_oauth_pending')||'null');if(o&&Date.now()-(o.t||0)<20*60*1000)return o}catch(_){}return null}
+ function f2sOAuthErr(m){try{console.warn('[F2S google]',m);toast('Google login: '+m);clearTimeout(toast.timer);toast.timer=setTimeout(()=>{try{$('f2sChToast').classList.remove('show')}catch(_){}},9000)}catch(_){}}
+ function f2sOAuthClear(){try{localStorage.removeItem('f2s_oauth_pending')}catch(_){}}
+ async function f2sFinishOAuthSession(){
+  /* after Google sign-in: make sure an F2S profile exists, then enter the app */
+  if(window.__f2sFinishBusy&&Date.now()-window.__f2sFinishBusy<4000)return;window.__f2sFinishBusy=Date.now();
+  const _pend=f2sOAuthPending();
+  try{
+   const sb=window.f2sSupabase;if(!sb)return;
+   const {data:{session}}=await sb.auth.getSession();if(!session){if(_pend)f2sOAuthErr('session not found after returning from Google');return}
+   authUser=session.user;
+   try{await fetchMemberProfile()}catch(e0){if(_pend)f2sOAuthErr('profile load failed: '+(e0&&e0.message||e0))}
+   if(!memberProfile){
+    const md=session.user.user_metadata||{};
+    const nm=String(md.f2s_name||md.full_name||md.name||(session.user.email||'F2Sian').split('@')[0]).replace(/[^A-Za-z0-9_. -]/g,'').trim().slice(0,40)||'F2Sian';
+    const saved=await sb.rpc('f2s_save_member_profile',{p_f2s_name:nm,p_f2s_id:null,p_group_name:'F2sians',p_ypt_username:''});
+    if(saved.error){f2sOAuthErr('profile save failed: '+(saved.error.message||saved.error.details||JSON.stringify(saved.error)));return}
+    try{await fetchMemberProfile()}catch(e1){f2sOAuthErr('profile reload failed: '+(e1&&e1.message||e1))}
+   }
+   if(!memberProfile){f2sOAuthErr('profile still empty after save');return}
+   challengeSyncedAt=0;state.loggedIn=true;save();f2sOAuthClear();
+   const pd=pendingDest||(_pend&&_pend.dest)||null;pendingDest=null;
+   try{toast('Welcome, '+(memberProfile.display_name||'F2sian'))}catch(_){}
+   if(pd&&(GATED_DESTS.has(pd)||pd==='feed')){setTimeout(()=>openDest(pd),0);return}
+   const _land=(_pend&&_pend.page==='profile')||currentPage()==='profile'?'profile':'challenge';
+   try{history.replaceState({f2sType:'page',f2sPage:_land},'','#/'+_land)}catch(_){}
+   window.__f2sCurrentPage=_land;showRoute(_land);try{updateNav()}catch(_){}
+  }catch(e){f2sOAuthErr('error: '+(e&&e.message||e))}
+ }
+ (function(){
+  const sb0=()=>window.f2sSupabase;
+  async function handleUrl(url){
+   try{
+    if(!url||url.indexOf('com.fajr2success.f2s://')!==0)return;
+    const B=f2sPlug('Browser');try{B&&B.close&&B.close()}catch(_){}
+    const sb=sb0();if(!sb)return;
+    const u=new URL(url.replace('com.fajr2success.f2s://','https://x.local/'));
+    const hp=new URLSearchParams((u.hash||'').replace(/^#/,'')),qp=u.searchParams;
+    const at=hp.get('access_token'),rt=hp.get('refresh_token'),code=qp.get('code');
+    if(at&&rt){const r=await sb.auth.setSession({access_token:at,refresh_token:rt});if(r.error)throw r.error}
+    else if(code){const r=await sb.auth.exchangeCodeForSession(code);if(r.error)throw r.error}
+    else{const m=hp.get('error_description')||qp.get('error_description');if(m){toast(m);return}}
+    await f2sFinishOAuthSession();
+   }catch(e){console.warn('[F2S oauth return]',e);try{toast('Google login failed: '+(e.message||e))}catch(_){}}
+  }
+  if(F2S_NATIVE){
+   const tryBind=(n)=>{const A=f2sPlug('App');if(A&&A.addListener){A.addListener('appUrlOpen',ev=>handleUrl(ev&&ev.url));try{A.getLaunchUrl&&A.getLaunchUrl().then(r=>r&&r.url&&handleUrl(r.url))}catch(_){}}else if(n<20)setTimeout(()=>tryBind(n+1),500)};
+   tryBind(0);
+  }else{
+   /* web: Supabase parses the #access_token / ?code itself; finish once SIGNED_IN fires */
+   try{const sb=sb0();if(sb)sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_IN'&&f2sOAuthPending())setTimeout(f2sFinishOAuthSession,300)})}catch(_){}
+   setTimeout(()=>{const sb=sb0();if(/access_token=/.test(location.hash))setTimeout(f2sFinishOAuthSession,1200)},800);
+  }
+ })();
+
  function renderLogin(mode='signin'){
   authMode=mode;
   const isCreate=mode==='create',isForgot=mode==='forgot';
-  shell.innerHTML=`<div class="f2s-ch-wrap"><div class="f2s-ch-top"><div class="f2s-ch-brand"><div class="f2s-ch-mark f2s-shared-brand-mark"><img src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><b>FAJR TO SUCCESS</b><small>CONSISTENCY · DEEN · KNOWLEDGE</small></div></div><button class="f2s-ch-btn" id="chBackHome">← Existing website</button></div><section class="f2s-ch-login ${isCreate?'is-create':isForgot?'is-forgot':'is-signin'}"><div class="f2s-ch-kicker">F2SIAN ACCOUNT</div><h1 class="f2s-create-account-heading">${isForgot?'Reset your password':isCreate?'Create your F2Sian account':'Welcome back, F2sian'}</h1><p>${isForgot?'We will send a secure password reset link to your email.':isCreate?'Let’s move towards success with every Fajr.':'Log in to access your existing F2Sian profile and progress.'}</p><form class="f2s-ch-login-form" id="chLoginForm">${isCreate?`<label class="f2s-ch-field">User Name<input name="f2s_name" autocomplete="name" required maxlength="80" placeholder="Choose your public User Name"><small class="f2s-username-unique-hint"><strong>Choose a unique User Name.</strong> It must be different from every other F2Sian’s name. If your preferred name is taken, try adding numbers or a short extra word.</small></label>`:''}<label class="f2s-ch-field">Gmail Address<input name="email" type="email" autocomplete="email" required placeholder="you@gmail.com"></label>${!isForgot?`<label class="f2s-ch-field">Password<input name="password" type="password" autocomplete="${isCreate?'new-password':'current-password'}" required minlength="8" placeholder="At least 8 characters"></label>`:''}${isCreate?`<label class="f2s-ch-field">Confirm Password<input name="confirm_password" type="password" autocomplete="new-password" required minlength="8" placeholder="Re-enter your password"></label>`:''}<button class="f2s-ch-btn primary" type="submit">${isForgot?'Send password reset link →':isCreate?'Create Profile →':'Login →'}</button></form>${isForgot?`<p class="f2s-email-spam-highlight" role="note" style="margin:13px 0 0;color:#F1D49A;font-size:12px;line-height:1.6;font-weight:650">✉ Check your Inbox and Spam folder.</p>`:''}<div class="f2s-auth-links">${mode==='signin'?`<div class="f2s-auth-forgot-row"><button type="button" class="f2s-auth-link" data-auth-mode="forgot">Forgot password?</button></div><div class="f2s-auth-create-row"><span>New to F2S?</span><button type="button" class="f2s-auth-link create" data-auth-mode="create">Create profile</button></div>`:`<div class="f2s-auth-create-row"><span>Already have an account?</span><button type="button" class="f2s-auth-link create" data-auth-mode="signin">Back to Login</button></div>`}</div><p id="chAuthStatus" role="status" aria-live="polite" style="font-size:12px;margin-top:16px;color:#a9bcb3;line-height:1.7">${isCreate?'Email confirmation is required before your account can be used.':isForgot?'Use the Gmail address linked to your F2S account.':'Use the Gmail address and password registered to your F2S account.'}</p></section></div>`;
+  shell.innerHTML=`<div class="f2s-ch-wrap"><div class="f2s-ch-top"><div class="f2s-ch-brand"><div class="f2s-ch-mark f2s-shared-brand-mark"><img src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><b>FAJR TO SUCCESS</b><small>CONSISTENCY · DEEN · KNOWLEDGE</small></div></div><button class="f2s-ch-btn" id="chBackHome">← Existing website</button></div><section class="f2s-ch-login ${isCreate?'is-create':isForgot?'is-forgot':'is-signin'}"><div class="f2s-ch-kicker">F2SIAN ACCOUNT</div><h1 class="f2s-create-account-heading">${isForgot?'Reset your password':isCreate?'Create your F2Sian account':'Welcome back, F2sian'}</h1><p>${isForgot?'We will send a secure password reset link to your email.':isCreate?'Let’s move towards success with every Fajr.':'Log in to access your existing F2Sian profile and progress.'}</p><form class="f2s-ch-login-form" id="chLoginForm"><label class="f2s-ch-field">Gmail Address<input name="email" type="email" autocomplete="email" required placeholder="you@gmail.com"></label>${!isForgot?`<label class="f2s-ch-field">Password<input name="password" type="password" autocomplete="${isCreate?'new-password':'current-password'}" required minlength="8" placeholder="At least 8 characters"></label>`:''}${isCreate?`<label class="f2s-ch-field">Confirm Password<input name="confirm_password" type="password" autocomplete="new-password" required minlength="8" placeholder="Re-enter your password"></label>`:''}<button class="f2s-ch-btn primary" type="submit">${isForgot?'Send password reset link →':isCreate?'Create Profile →':'Login →'}</button></form>${!isForgot?`<div class="f2s-or"><span>or</span></div><button type="button" class="f2s-google-btn" id="chGoogle"><svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.3 5.7c4.3-4 6.9-9.9 7-17.1z"/><path fill="#FBBC05" d="M10.5 28.7c-.5-1.4-.8-2.9-.8-4.7s.3-3.3.8-4.7l-7.9-6.1C.9 16.4 0 20.1 0 24s.9 7.6 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.3-5.7c-2 1.4-4.6 2.3-8.6 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>${isCreate?'Sign up with Google':'Continue with Google'}</button>`:''}${isForgot?`<p class="f2s-email-spam-highlight" role="note" style="margin:13px 0 0;color:#F1D49A;font-size:12px;line-height:1.6;font-weight:650">✉ Check your Inbox and Spam folder.</p>`:''}<div class="f2s-auth-links">${mode==='signin'?`<div class="f2s-auth-forgot-row"><button type="button" class="f2s-auth-link" data-auth-mode="forgot">Forgot password?</button></div><div class="f2s-auth-create-row"><span>New to F2S?</span><button type="button" class="f2s-auth-link create" data-auth-mode="create">Create profile</button></div>`:`<div class="f2s-auth-create-row"><span>Already have an account?</span><button type="button" class="f2s-auth-link create" data-auth-mode="signin">Back to Login</button></div>`}</div><p id="chAuthStatus" role="status" aria-live="polite" style="font-size:12px;margin-top:16px;color:#a9bcb3;line-height:1.7">${isCreate?'Email confirmation is required before your account can be used.':isForgot?'Use the Gmail address linked to your F2S account.':'Use the Gmail address and password registered to your F2S account.'}</p></section></div>`;
   $('chBackHome').onclick=()=>{if(pendingDest==='feed'){pendingDest=null;openDest('feed')}else route('home')};if(pendingDest==='feed')$('chBackHome').textContent='← Back to Feed';
   shell.querySelectorAll('[data-auth-mode]').forEach(b=>b.onclick=()=>renderLogin(b.dataset.authMode));
+  if($('chGoogle'))$('chGoogle').onclick=()=>f2sGoogleLogin($('chAuthStatus'));
   $('chLoginForm').onsubmit=async e=>{
-   e.preventDefault();const form=e.currentTarget,btn=form.querySelector('button[type="submit"]'),status=$('chAuthStatus'),d=new FormData(form),email=String(d.get('email')||'').trim().toLowerCase(),password=String(d.get('password')||''),name=String(d.get('f2s_name')||'').trim().replace(/\s+/g,' '),confirmPw=String(d.get('confirm_password')||'');
+   e.preventDefault();const form=e.currentTarget,btn=form.querySelector('button[type="submit"]'),status=$('chAuthStatus'),d=new FormData(form),email=String(d.get('email')||'').trim().toLowerCase(),password=String(d.get('password')||''),name=(email.split('@')[0]||'F2Sian').replace(/[^A-Za-z0-9_. -]/g,'').slice(0,40)||'F2Sian',confirmPw=String(d.get('confirm_password')||'');
    const sb=window.f2sSupabase;if(!sb){status.textContent='Supabase is unavailable. Please try again later.';return}
    if(isCreate&&!/^[^\s@]+@gmail\.com$/i.test(email)){status.textContent='Please use a valid Gmail address ending in @gmail.com.';return}
    if(isCreate&&password!==confirmPw){status.textContent='Password and Confirm Password do not match.';return}
@@ -15595,7 +15673,7 @@ async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap
    btn.disabled=true;status.textContent=isForgot?'Sending password reset link…':isCreate?'Creating account and sending Gmail verification…':'Signing in…';
    try{
     if(isCreate){
-      if(!name)throw Error('Enter your User Name.');
+      
       const r=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname+'#/challenge',data:{f2s_name:name}}});if(r.error)throw r.error;
       if(r.data?.session){authUser=r.data.user||r.data.session.user;const saved=await sb.rpc('f2s_save_member_profile',{p_f2s_name:name,p_f2s_id:null,p_group_name:'F2sians',p_ypt_username:''});if(saved.error)throw saved.error;await fetchMemberProfile();state.loggedIn=!!memberProfile;save();if(memberProfile){if(pendingDest==='feed'){pendingDest=null;setTimeout(()=>openDest('feed'),0);return}const destination=currentPage()==='profile'?'profile':'challenge';showRoute(destination);return}}
       status.textContent='Account request submitted. Check your Gmail inbox and click the confirmation link. Then return here and log in to create/load your F2S profile. If the address is already registered, use Login or Forgot Password.';
@@ -15645,6 +15723,7 @@ async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap
    <div class="f2s-ch-kicker">IDENTITY VERIFICATION</div><h2 id="f2sIdRequestTitle">Request your F2S ID</h2>
    <p>Your 4/4 T5 challenge is complete. Submit your official details for Admin verification. Your Official Full Name is private and will only be visible to F2S Admins.</p>
    <form id="f2sIdRequestDialogForm">
+    <label class="f2s-ch-field">Unique User Name<input name="username" required minlength="2" maxlength="80" autocomplete="nickname" placeholder="Your public, unique User Name"><small class="f2s-username-unique-hint"><strong>Must be unique.</strong> It is shown publicly and must differ from every verified F2Sian’s name.</small></label>
     <label class="f2s-ch-field">Official Full Name<input name="full_name" required maxlength="100" autocomplete="name" placeholder="As recorded by your institution"></label>
     <label class="f2s-ch-field">School / College / University <small>(Optional)</small><input name="institution_name" maxlength="160" placeholder="Your institution name (optional)"></label>
     <p class="f2s-id-dialog-note">After Admin approval, your F2S ID will be added to your profile and your account will be verified automatically. ${esc(challengeById('f2s-id')?.title||'F2S ID Challenge')} will then disappear and Bronze will unlock.</p>
@@ -15653,10 +15732,10 @@ async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap
   document.body.appendChild(overlay);
   const close=()=>overlay.remove();overlay.querySelector('.f2s-id-dialog-close').onclick=close;overlay.addEventListener('click',e=>{if(e.target===overlay)close()});
   overlay.querySelector('form').addEventListener('submit',async e=>{
-   e.preventDefault();const form=e.currentTarget,fd=new FormData(form),full_name=String(fd.get('full_name')||'').trim(),institution_name=String(fd.get('institution_name')||'').trim()||null,btn=form.querySelector('button[type="submit"]'),status=form.querySelector('.f2s-id-dialog-status');
+   e.preventDefault();const form=e.currentTarget,fd=new FormData(form),full_name=String(fd.get('full_name')||'').trim(),username=String(fd.get('username')||'').trim().replace(/\s+/g,' '),institution_name=String(fd.get('institution_name')||'').trim()||null,btn=form.querySelector('button[type="submit"]'),status=form.querySelector('.f2s-id-dialog-status');
    if(!window.f2sSupabase||!authUser){status.textContent='Please sign in again to submit your request.';return}
    btn.disabled=true;status.textContent='Submitting your request…';
-   try{const r=await window.f2sSupabase.rpc('f2s_submit_id_request',{p_full_name:full_name,p_institution_name:institution_name});if(r.error)throw r.error;state.idRequestStatus='pending';save();status.textContent='Request submitted. Waiting for Admin review.';toast('F2S ID request sent to Admin.');setTimeout(()=>{close();if(state.activeTab==='dashboard')selectTab('dashboard',true)},700)}
+   try{const r=await window.f2sSupabase.rpc('f2s_submit_id_request',{p_full_name:full_name,p_institution_name:institution_name,p_username:username});if(r.error)throw r.error;state.idRequestStatus='pending';save();status.textContent='Request submitted. Waiting for Admin review.';toast('F2S ID request sent to Admin.');setTimeout(()=>{close();if(state.activeTab==='dashboard')selectTab('dashboard',true)},700)}
    catch(err){console.error(err);status.textContent='Could not submit: '+(err.message||err);btn.disabled=false}
   });
  }
@@ -17063,6 +17142,7 @@ May Allah make this journey beneficial for both of us. Please remember me in you
  const originalApk=$('f2sApkInstallBtn');if(originalApk){originalApk.style.display='none';originalApk.setAttribute('aria-hidden','true')}
  function renderPasswordRecovery(){shell.classList.add('show');document.body.classList.add('f2s-challenge-open');shell.innerHTML=`<div class="f2s-ch-wrap"><div class="f2s-ch-top"><div class="f2s-ch-brand"><div class="f2s-ch-mark f2s-shared-brand-mark"><img src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><b>FAJR TO SUCCESS</b><small>ACCOUNT SECURITY</small></div></div></div><section class="f2s-ch-login"><div class="f2s-ch-kicker">PASSWORD RECOVERY</div><h1>Set a new password</h1><p>Choose a new password for your F2S account.</p><form id="chRecoveryForm" class="f2s-ch-login-form"><label class="f2s-ch-field">New password<input name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label><label class="f2s-ch-field">Confirm new password<input name="confirm" type="password" minlength="8" autocomplete="new-password" required placeholder="Enter it again"></label><button class="f2s-ch-btn primary" type="submit">Update password</button></form><p id="chRecoveryStatus" class="f2s-ch-note" role="status"></p></section></div>`;$('chRecoveryForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),password=String(f.get('password')||''),confirmPassword=String(f.get('confirm')||''),status=$('chRecoveryStatus'),btn=e.currentTarget.querySelector('button[type=submit]');if(password!==confirmPassword){status.textContent='Passwords do not match.';return}btn.disabled=true;try{const q=await window.f2sSupabase.auth.updateUser({password});if(q.error)throw q.error;status.textContent='Password updated successfully. Opening your F2S account…';await fetchMemberProfile();setTimeout(()=>{state.loggedIn=!!memberProfile;showRoute('challenge')},700)}catch(err){status.textContent='Could not update password: '+(err.message||err)}finally{btn.disabled=false}}}
  if(window.f2sSupabase){window.f2sSupabase.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY')setTimeout(renderPasswordRecovery,0)});/* hash-based duplicate recovery trigger removed — onAuthStateChange handles it */window.f2sSupabase.auth.getSession().then(async r=>{if(r.data?.session){let _pe=null;try{await fetchMemberProfile()}catch(e){_pe=e;console.warn('[F2S] Profile load:',e.message)}
+  if(f2sOAuthPending()){try{await f2sFinishOAuthSession()}catch(e){console.warn('[F2S google boot]',e)}}
   /* Profile could not be loaded (no internet) but a saved sign-in exists: stay signed in, using the last saved profile. */
   if(_pe&&!memberProfile&&r.data.session.user&&(!navigator.onLine||(window.f2sNet&&window.f2sNet.offline)||/fetch|network|load failed|timeout/i.test(String(_pe.message||_pe)))){authUser=r.data.session.user;try{const c=JSON.parse(localStorage.getItem('f2s_net_mode_profile')||'null');if(c&&c.user_id===authUser.id){memberProfile=c;state.profile={name:c.display_name||'',fullName:c.full_name||'',id:c.f2s_id||'',group:c.group_name||'F2sians'}}}catch(e){}if(!state.loggedIn){state.loggedIn=true;save()}}
   if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}else if(window.f2sNet&&window.f2sNet.hasCachedSession()&&(window.f2sNet.offline||!navigator.onLine)){/* offline: keep the saved sign-in */if(!state.loggedIn){state.loggedIn=true;save()}if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}else{state.loggedIn=false;state.profile={...defaultState.profile};memberProfile=null;authUser=null;save();if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage())}updateNav();f2sAuthDone()}).catch(()=>{if(!(window.f2sNet&&window.f2sNet.hasCachedSession()))state.loggedIn=false;if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage());updateNav();f2sAuthDone()})}else{if(!(window.f2sNet&&window.f2sNet.hasCachedSession()))state.loggedIn=false;if(currentPage()==='challenge'||currentPage()==='profile')showRoute(currentPage());f2sAuthDone()}updateNav();
@@ -37965,8 +38045,26 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
 /* F2S: live study-timer notification (APK only). Heads-up on start/resume, ongoing on lock screen. */
 (function () {
   var cap = window.Capacitor;
-  if (!cap || !cap.isNativePlatform || !cap.isNativePlatform() || !cap.registerPlugin) return;
-  var P; try { P = cap.registerPlugin('F2STimerNotif'); } catch (_) { return; }
+  function __stamp(t) {
+    try {
+      var b = document.getElementById('f2sTnStamp');
+      if (!b) { b = document.createElement('div'); b.id = 'f2sTnStamp';
+        b.style.cssText = 'position:fixed;left:12px;right:12px;top:60px;z-index:2147483647;background:#10261c;color:#bff0d3;border:1px solid #2f6;border-radius:10px;padding:8px 12px;font:12px/1.5 sans-serif;';
+        document.body.appendChild(b); }
+      b.textContent += (b.textContent ? ' | ' : '') + t;
+      clearTimeout(window.__f2sTnT); window.__f2sTnT = setTimeout(function () { b.remove(); }, 20000);
+    } catch (_) {}
+  }
+  __stamp('build 07Dec 00:56');
+  __stamp('native=' + !!(cap && cap.isNativePlatform && cap.isNativePlatform()));
+  try { window.addEventListener('error', function (e) { __stamp('JSerr:' + (e && e.message)); }); } catch (_) {}
+  if (!cap || !cap.isNativePlatform || !cap.isNativePlatform()) { __stamp('not native -> stop'); return; }
+  __stamp('registerPlugin=' + typeof cap.registerPlugin + ' Plugins=' + typeof cap.Plugins);
+  var P = null;
+  try { if (typeof cap.registerPlugin === 'function') P = cap.registerPlugin('F2STimerNotif'); } catch (e) { __stamp('registerPlugin threw:' + (e && e.message)); }
+  if (!P) { try { P = cap.Plugins && cap.Plugins.F2STimerNotif; } catch (e) { __stamp('Plugins threw:' + (e && e.message)); } }
+  if (!P) { __stamp('no plugin object -> stop'); return; }
+  __stamp('P ok, hide=' + typeof P.hide);
   window.__f2sTimerPlugin = P;
   var PAL = ['#3fb8a8', '#5ee6a8', '#a5c9a1', '#e2bd78', '#7cc4ff', '#b79cff', '#f09bb6'];
   var uid = 'anon', last = null, avCache = {};
@@ -38012,11 +38110,39 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
     try { var st = JSON.parse(localStorage.getItem('f2s_main_timer_v2') || 'null'); if (st && st.task) return String(st.task); } catch (_) {}
     return 'Focused study';
   }
+  function dbg(e) {
+    try {
+      var m = String((e && (e.message || e.errorMessage)) || e);
+      if (window.__f2sTnDbg === m) return; window.__f2sTnDbg = m;
+      var d = document.createElement('div');
+      d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:90px;z-index:2147483647;background:#3a1212;color:#ffd6d6;border:1px solid #a33;border-radius:10px;padding:10px 12px;font:12px/1.4 sans-serif';
+      d.textContent = 'Timer notification error: ' + m; document.body.appendChild(d); setTimeout(function () { d.remove(); }, 9000);
+    } catch (_) {}
+  }
+  try { var pg = P.hide(); if (pg && pg.then) pg.then(function () { window.__f2sHideOk = 1; __stamp('plugin=ok'); }, dbg); } catch (e0) { dbg(e0); }
+  setTimeout(function () { if (!window.__f2sHideOk) __stamp('hide: no reply in 4s'); }, 4000);
+  try {
+    document.addEventListener('click', function (ev) {
+      var b = document.getElementById('f2sTnStamp'); if (!b || !ev.target || !b.contains(ev.target)) return;
+      __stamp('tap-test...');
+      var done = false;
+      setTimeout(function () { if (!done) __stamp('tap: no reply 4s'); }, 4000);
+      try { P.show({ running: true, seconds: 5, subject: 'Test', color: '#3fb8a8', avatar: '', alert: true }).then(function () { done = true; __stamp('tap-show=ok'); }, function (e) { done = true; dbg(e); }); } catch (e) { done = true; dbg(e); }
+    }, true);
+  } catch (_) {}
+  var __n = 0;
   function push(st, alert) {
-    var c = color(), subj = subject();
-    avatar(c).then(function (a) {
-      try { P.show({ running: !!st.running, seconds: st.seconds, subject: subj, color: c, avatar: a, alert: !!alert }); } catch (_) {}
-    });
+    var c = color(), subj = subject(), done = false;
+    function go(a, why) {
+      if (done) return; done = true;
+      if (__n++ < 2) __stamp('show(' + why + ',' + (st.running ? 'run' : 'pause') + ')');
+      try {
+        var pr = P.show({ running: !!st.running, seconds: st.seconds, subject: subj, color: c, avatar: a || '', alert: !!alert });
+        if (pr && pr.then) pr.then(function () { if (__n <= 2) __stamp('show=ok'); }, dbg);
+      } catch (e) { dbg(e); }
+    }
+    var t = setTimeout(function () { go('', 'noavatar'); }, 1500);
+    avatar(c).then(function (a) { clearTimeout(t); go(a, 'avatar'); });
   }
   try {
     P.addListener('toggle', function () {
@@ -38025,8 +38151,9 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
   } catch (_) {}
   setInterval(function () {
     var st; try { st = window.__f2sMainTimerState && window.__f2sMainTimerState(); } catch (_) {}
-    if (!st) return;
+    if (!st) { if (!window.__f2sTnNo) { window.__f2sTnNo = 1; __stamp('no timer state fn'); } return; }
     var active = st.running || st.seconds > 0;
+    if (!window.__f2sTnSeen) { window.__f2sTnSeen = 1; __stamp('state=' + (st.running ? 'run' : 'idle') + ',' + st.seconds + 's'); }
     if (!active) { if (last) { last = null; try { P.hide(); } catch (_) {} } return; }
     var base = Date.now() - st.seconds * 1000, key = (st.running ? 1 : 0) + '|' + subject() + '|' + color();
     if (!last) { last = { key: key, base: base, running: st.running }; push(st, st.running); return; }
@@ -38740,6 +38867,64 @@ new MutationObserver(sched).observe(document.documentElement,{childList:true,sub
 #f2sStudySystemPage .f2ss-tab.active{background:#101a13!important;border-color:#31523d!important;color:#b4d2bd!important}
 #f2sStudySystemPage input,#f2sStudySystemPage textarea,#f2sStudySystemPage select{border-color:#1c2b22!important}
 </style>
+<script id="f2s-permission-flow">
+(function(){
+  try{
+  var C=window.Capacitor;if(!(C&&C.isNativePlatform&&C.isNativePlatform()))return;
+  var KEY='f2s_perm_flow_done_v1';
+  function plug(n){try{if(C.Plugins&&C.Plugins[n])return C.Plugins[n];return C.registerPlugin(n)}catch(e){return null}}
+  var AB=plug('AppBlocker'),TN=plug('F2STimerNotif');
+  var items=[
+   {id:'notifications',ic:'🔔',t:'Notifications',d:'Study timer, prayer alerts and reminders.',get:function(s){return s.notifications},act:function(){return AB.requestNotifications()}},
+   {id:'usage',ic:'📊',t:'Usage access',d:'Needed to detect other apps while you study.',get:function(s){return s.usage},act:function(){return AB.openUsageSettings()}},
+   {id:'overlay',ic:'🪟',t:'Display over other apps',d:'Shows the study screen when a blocked app opens.',get:function(s){return s.overlay},act:function(){return AB.openOverlaySettings()}},
+   {id:'battery',ic:'🔋',t:'Battery: no restrictions',d:'Keeps the timer and prayer alarms alive in background.',get:function(s){return s.battery},act:function(){return TN.openBatterySettings()}},
+   {id:'popup',ic:'📲',t:'Pop-up windows (Xiaomi/MIUI)',d:'Only on Xiaomi/Redmi/POCO: allow "Display pop-up windows while running in background".',manual:true,act:function(){return AB.openMiuiPermissions()}}
+  ];
+  var st={},box=null,seen={};
+  async function refresh(){
+    var s={notifications:false,usage:false,overlay:false,battery:true};
+    try{var r=await AB.getStatus();s.notifications=!!r.notifications;s.usage=!!r.usage;s.overlay=!!r.overlay}catch(e){}
+    try{var b=await TN.batteryStatus();s.battery=!!b.ok}catch(e){}
+    st=s;render();
+  }
+  function done(it){return it.manual?!!seen[it.id]:!!it.get(st)}
+  function render(){
+    if(!box)return;
+    var n=0;items.forEach(function(it){if(done(it))n++});
+    var list=box.querySelector('.pl');list.innerHTML='';
+    items.forEach(function(it){
+      var ok=done(it),row=document.createElement('div');row.className='r';
+      row.innerHTML='<div class="i">'+it.ic+'</div><div class="m"><b>'+it.t+'</b><small>'+it.d+'</small></div>';
+      var b=document.createElement('button');b.className=ok?'ok':'go';b.textContent=ok?'✓':'Allow';
+      if(!ok||it.manual){b.onclick=function(){seen[it.id]=1;try{Promise.resolve(it.act()).catch(function(){})}catch(e){}};}
+      row.appendChild(b);list.appendChild(row);
+    });
+    box.querySelector('.cont').textContent='Continue ('+n+'/'+items.length+')';
+  }
+  function vis(){if(!document.hidden)refresh()}
+  function close(){try{localStorage.setItem(KEY,'1')}catch(e){}if(box){box.remove();box=null}document.removeEventListener('visibilitychange',vis)}
+  function open(force){
+    if(box||!AB)return;
+    if(!force){try{if(localStorage.getItem(KEY))return}catch(e){}}
+    var css=document.createElement('style');css.textContent='#f2sPerm{position:fixed;inset:0;z-index:2147483000;background:#0b0f0d;color:#e9f1ec;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 22px) 18px calc(env(safe-area-inset-bottom,0px) + 18px);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}#f2sPerm h2{margin:6px 0 4px;font-size:22px}#f2sPerm p{margin:0 0 14px;color:#9db0a6;font-size:13px;line-height:1.5}#f2sPerm .pl{flex:1;overflow:auto}#f2sPerm .r{display:flex;align-items:center;gap:12px;padding:13px 4px;border-bottom:1px solid #1d2622}#f2sPerm .i{font-size:22px;width:36px;text-align:center}#f2sPerm .m{flex:1;min-width:0}#f2sPerm .m b{display:block;font-size:15px}#f2sPerm .m small{color:#8ea298;font-size:12px;line-height:1.4}#f2sPerm button{border:0;border-radius:999px;font-weight:700;font-size:13px;padding:9px 16px}#f2sPerm .go{background:#C9A24B;color:#17130A}#f2sPerm .ok{background:#16342a;color:#6fe3a5}#f2sPerm .cont{width:100%;margin-top:12px;padding:15px;font-size:15px;background:#C9A24B;color:#17130A;border-radius:14px}';
+    box=document.createElement('div');box.id='f2sPerm';
+    box.innerHTML='<h2>Allow permissions</h2><p>F2S needs these to run the study timer, app blocker and prayer alarms properly. Tap Allow, then come back.</p><div class="pl"></div><button class="cont"></button>';
+    box.appendChild(css);document.body.appendChild(box);
+    box.querySelector('.cont').onclick=close;
+    document.addEventListener('visibilitychange',vis);
+    refresh();
+  }
+  window.f2sShowPermissions=function(){open(true)};
+  function arm(){
+    var sb=window.f2sSupabase;if(!sb){return setTimeout(arm,800)}
+    sb.auth.getSession().then(function(r){if(r&&r.data&&r.data.session)setTimeout(function(){open(false)},1500)});
+    sb.auth.onAuthStateChange(function(ev){if(ev==='SIGNED_IN')setTimeout(function(){open(false)},2500)});
+  }
+  setTimeout(arm,1500);
+  }catch(e){}
+})();
+</script>
 </body>
 
 <style id="f2ss-time-picker-overflow-fix-v4">
