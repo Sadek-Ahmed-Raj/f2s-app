@@ -344,19 +344,47 @@
   e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
   askOnline();
  },true);
- var guarding=false;
+ var guarding=false,bootT=Date.now(),loopN=0,loopT=0;
  function enforceStudyOnly(){
   if(!N.offline||guarding)return;
   var h=location.hash||'';
   if(/^#\/study/.test(h)||/access_token=|type=recovery|refresh_token=/.test(h))return;
+  /* loop breaker: never ping-pong with the router */
+  if(!loopT||Date.now()-loopT>3000){loopT=Date.now();loopN=0}
+  if(++loopN>6)return;
   guarding=true;
-  try{history.pushState(history.state,'','#/study')}catch(e){}
-  try{window.dispatchEvent(new PopStateEvent('popstate',{state:history.state}))}catch(e){}
-  guarding=false;
-  askOnline();
+  /* Replace (not push) with a Study state, so the router cannot read the old Home state and bounce back. */
+  try{history.replaceState({f2sType:'page',f2sPage:'study'},'','#/study')}catch(e){}
+  try{window.__f2sCurrentPage='study'}catch(e){}
+  try{var sb=document.querySelector('#f2sGlobalNav button[data-dest="study"]');if(sb)sb.click()}catch(e){}
+  setTimeout(function(){guarding=false},400);
+  if(Date.now()-bootT>4000)askOnline();
  }
  window.addEventListener('popstate',function(){setTimeout(enforceStudyOnly,0)});
  window.addEventListener('hashchange',function(){setTimeout(enforceStudyOnly,0)});
+ /* Offline: if anything leaves the Study page (any route, tap, swipe), bring Study straight back. */
+ var keepT=0;
+ function keepStudy(){
+  clearTimeout(keepT);
+  keepT=setTimeout(function(){
+   if(!N.offline||!document.body)return;
+   if(!keepStudy.t0||Date.now()-keepStudy.t0>5000){keepStudy.t0=Date.now();keepStudy.n=0}
+   if(++keepStudy.n>6)return;
+   var h=location.hash||'';
+   if(/access_token=|type=recovery|refresh_token=/.test(h))return;
+   if(document.body.classList.contains('f2s-study-system-open')&&/^#\/study/.test(h))return;
+   try{document.body.classList.remove('f2s-home-drawer-open')}catch(e){}
+   try{history.replaceState({f2sType:'page',f2sPage:'study'},'','#/study')}catch(e){}
+   var b=document.querySelector('#f2sGlobalNav button[data-dest="study"]');
+   if(b)b.click();
+  },60);
+ }
+ try{
+  var _mo=new MutationObserver(function(){if(N.offline)keepStudy()});
+  var _wait=setInterval(function(){if(document.body){clearInterval(_wait);_mo.observe(document.body,{attributes:true,attributeFilter:['class']});if(N.offline)keepStudy()}},50);
+ }catch(e){}
+ window.addEventListener('f2s:net-mode',function(ev){if(ev&&ev.detail&&ev.detail.offline){keepStudy();try{var n=document.getElementById('f2sInstallNudge');if(n){n.classList.remove('is-open');n.style.display='none';document.body.style.overflow=''}}catch(e){}}});
+ window.addEventListener('load',function(){if(N.offline)keepStudy()});
 
  function showDlg(boot){
   if(shown||N.offline||!document.body)return;shown=true;fromBoot=!!boot;
@@ -20539,6 +20567,8 @@ body.f2s-feed-exclusive #f2sMoreMenu{z-index:2147482000!important}
     return overlay;
   }
   function showPopup(force){
+    if(window.f2sNet&&window.f2sNet.offline)return false; /* offline mode: no install popup */
+    if(!navigator.onLine)return false;
     if(force?!!(window.f2sIsAppInstalled&&window.f2sIsAppInstalled()):isInstalled())return false;
     if(!force&&!PREVIEW_MODE&&wasShownThisWeek())return false;
     if(teliPopupOpen()){
@@ -37903,6 +37933,226 @@ new MutationObserver(sched).observe(document.documentElement,{childList:true,sub
   }catch(e){}
 })();
 </script>
+<style id="f2s-desktop-pro-layout">
+/* ===== F2S DESKTOP PRO LAYOUT (>=1100px) — full-width, multi-column tab pages =====
+   Mobile / tablet (<1100px) is untouched. Loaded last so it wins over earlier page rules. */
+@media (min-width:1100px){
+  :root{--dk-max:1440px;--dk-pad:clamp(28px,3.2vw,56px);--dk-gap:24px;--dk-top:0px}
+
+  /* ---------- FEED : left composer rail + 2-column post grid ---------- */
+  body.f2s-feed-exclusive #f2sFeedExclusivePage{padding-left:var(--dk-pad)!important;padding-right:var(--dk-pad)!important;padding-bottom:60px!important}
+  body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-shell{
+    width:min(var(--dk-max),100%)!important;max-width:none!important;margin:0 auto!important;
+    display:grid!important;grid-template-columns:minmax(320px,360px) minmax(0,1fr);column-gap:var(--dk-gap);row-gap:14px;align-items:start;
+    background:transparent!important;border:0!important;box-shadow:none!important;min-height:0!important}
+  body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-shell>.f2s-feed-head{display:none!important}
+  body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-shell>.f2s-feed-compose.f2s-feed-compose:not(.zz-none){grid-column:1;grid-row:1 / span 2;position:sticky!important;top:var(--dk-top)!important;margin:0!important;border:1px solid #17231c!important;border-radius:16px!important;background:#070b09!important}
+  body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-shell>.f2s-feed-filter{grid-column:2;grid-row:1;position:sticky!important;top:var(--dk-top)!important;margin:0!important;z-index:5;border:1px solid #17231c!important;border-radius:14px!important;background:rgba(7,11,9,.96)!important;padding:9px 12px!important}
+  body.f2s-feed-exclusive #f2sFeedExclusivePage #f2sFeedPosts{grid-column:2;grid-row:2;display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+  body.f2s-feed-exclusive #f2sFeedExclusivePage #f2sFeedPosts>.f2s-feed-post,
+  body.f2s-feed-exclusive #f2sFeedExclusivePage #f2sFeedPosts>article{border:1px solid #17231c!important;border-radius:16px!important;background:#070b09!important;margin:0!important;min-width:0}
+  body.f2s-feed-exclusive #f2sFeedExclusivePage #f2sFeedPosts>*:not(article){grid-column:1/-1}
+
+  /* ---------- STUDY : left = header + countdown + timer (all sticky), right = live room + tabs ---------- */
+  body.f2s-study-system-open #f2sStudySystemPage{padding-left:var(--dk-pad)!important;padding-right:var(--dk-pad)!important}
+  body #f2sStudySystemPage .f2ss-wrap.f2ss-wrap.f2ss-wrap.f2ss-wrap{
+    width:min(var(--dk-max),100%)!important;max-width:none!important;
+    display:grid!important;grid-template-columns:minmax(380px,460px) minmax(0,1fr);grid-template-rows:auto auto auto 1fr;column-gap:var(--dk-gap);row-gap:0;align-items:start;min-height:calc(100vh - 88px)}
+  /* left stack: each item spans the whole height, is offset by margin, and sticks with the same offset */
+  body #f2sStudySystemPage .f2ss-wrap>header.f2ss-head.f2ss-head{grid-column:1;grid-row:1 / span 4;align-self:start;position:sticky!important;top:0;margin:0!important;z-index:3}
+  body #f2sStudySystemPage .f2ss-wrap>button#f2sImportantDayTicker{grid-column:1;grid-row:1 / span 4;align-self:start;position:sticky!important;top:var(--dk-o2,46px);margin:var(--dk-o2,46px) 0 0!important;z-index:3}
+  body #f2sStudySystemPage .f2ss-wrap>section.f2ss-hero.f2ss-hero.f2ss-hero.f2ss-hero{
+    display:block!important;grid-column:1;grid-row:1 / span 4;align-self:start;position:sticky!important;top:var(--dk-o3,90px)!important;margin:var(--dk-o3,90px) 0 0!important;z-index:2;
+    padding:16px!important;border:1px solid #20372a!important;border-radius:21px!important;
+    background:radial-gradient(460px 180px at 100% 0%,rgba(77,130,91,.13),transparent 65%),linear-gradient(145deg,#101a13,#080d0a 75%)!important;
+    box-shadow:0 20px 55px rgba(0,0,0,.55)!important}
+  /* right column: live study room (when live) -> tabs -> tab content */
+  html:not(.f2s-offline) body #f2sStudySystemPage .f2ss-wrap>section#f2sInlineDefaultRoom.f2s-inline-default-room.f2s-inline-default-room:not([hidden]){
+    display:block!important;grid-column:2;grid-row:1;margin:0 0 14px!important;min-width:0;
+    padding:16px!important;border:1px solid #20372a!important;border-radius:21px!important;
+    background:linear-gradient(145deg,#0b1710,#070b08)!important}
+  #f2sStudySystemPage .f2ss-wrap>.f2ss-tabs{grid-column:2;grid-row:2;margin:0 0 14px!important}
+  #f2sStudySystemPage .f2ss-wrap>.f2ss-tab-panel{grid-column:2;grid-row:3;margin:0 0 14px!important;min-width:0}
+  #f2sStudySystemPage .f2ss-wrap>.f2ss-note{grid-column:2;grid-row:4;margin:0!important}
+
+  /* ---------- GROUPS : full-width card grid ---------- */
+  body #f2sEducationGroups .eg-wrap{max-width:var(--dk-max)!important;padding-left:var(--dk-pad)!important;padding-right:var(--dk-pad)!important}
+  body:not(.f2s-education-room-open) #f2sEducationGroups .eg-head{padding-left:var(--dk-pad)!important;padding-right:var(--dk-pad)!important}
+  body #f2sEducationGroups #egGroupsList{grid-template-columns:repeat(auto-fill,minmax(420px,1fr))!important;gap:16px!important;align-items:start}
+
+  /* ---------- CHALLENGE + PROFILE : wider canvas ---------- */
+  #f2sChallengeShell{padding-left:var(--dk-pad)!important;padding-right:var(--dk-pad)!important}
+  #f2sChallengeShell .f2s-ch-wrap{width:min(var(--dk-max),100%)!important;max-width:none!important}
+  /* Profile = 2-column grid. LEFT: FCB wallet, email, password | RIGHT: progress, identity, backup, achievements */
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover){display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--dk-gap);row-gap:0;align-items:stretch}
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>*{margin-bottom:16px!important}
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>.f2s-ch-top,#f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>.f2s-profile-cover,#f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>.f2s-profile-verify-outside,#f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>.f2s-profile-privacy{grid-column:1/-1}
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>.f2s-profile-fcb-wallet{grid-column:1;grid-row:4 / span 2}
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>.f2s-profile-v2-section{grid-column:2;grid-row:4}
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>.f2s-profile-v2-grid{grid-column:2;grid-row:5}
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>.f2s-profile-edit-panel{grid-column:1 / -1;grid-row:6}
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>#f2sAccountEmailCard{grid-column:1;grid-row:7}
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>#f2sAccountPasswordCard{grid-column:1;grid-row:8}
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>#f2sAccountBackupCard{grid-column:2;grid-row:7}
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>.f2s-profile-achievements{grid-column:2;grid-row:8}
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>.f2s-profile-privacy{grid-row:9}
+  #f2sChallengeShell .f2s-ch-wrap:has(>.f2s-profile-cover)>.f2s-profile-v2-grid{grid-template-columns:minmax(0,1fr)!important}
+  /* Challenge: medal collection in 3 columns */
+  #f2sChallengeShell .f2s-ch-medal-collection-card .f2s-ch-overview-mini{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:14px!important}
+  /* Group room: centered readable width instead of edge-to-edge */
+  body.f2s-education-room-open #f2sEducationGroups .eg-wrap{max-width:1180px!important;padding-left:24px!important;padding-right:24px!important}
+  /* Challenge: hide the top photo/Qur'an banner on desktop */
+  #f2sChallengeShell .f2s-ch-image-card{display:none!important}
+  /* ---------- BOARD ---------- */
+  #f2sBoardExclusivePage{padding-left:var(--dk-pad)!important;padding-right:var(--dk-pad)!important}
+  #f2sBoardExclusivePage .f2s-board-page-wrap{width:min(var(--dk-max),100%)!important}
+}
+@media (min-width:1700px){
+  :root{--dk-max:1600px}
+  body.f2s-feed-exclusive #f2sFeedExclusivePage #f2sFeedPosts{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+/* Challenge sub-tabs (Challenges / T5 Calendar / Progress / Tasks / Rules / Journey) were hidden on desktop */
+@media (min-width:861px){
+  #f2sChallengeShell .f2s-ch-tabrow.f2s-ch-primary-nav{display:flex!important;visibility:visible!important;pointer-events:auto!important;top:10px;gap:6px;overflow-x:auto}
+}
+
+/* =====================================================================
+   DESKTOP TOP BAR (>=1100px): [logo + current tab title] ... [menu] [bell] [name] [Log out]
+   In-page tab headers are removed (their buttons live on in the bar).
+   ===================================================================== */
+#dkTopBrand,#dkTopActions{display:none}
+@media (min-width:1100px){
+  /* old text brand ("F2S / Fajr to Success") goes away */
+  html body #f2sGlobalNav::before,html body #f2sGlobalNav::after{display:none!important}
+  html body #f2sGlobalNav{justify-content:flex-end!important;
+    padding-left:calc(var(--dk-brand-w,230px) + 40px)!important;padding-right:calc(var(--dk-act-w,300px) + 36px)!important}
+
+  #dkTopBrand,#dkTopActions{display:flex;position:fixed;top:0;height:64px;align-items:center;z-index:100061}
+  #dkTopBrand{left:22px;gap:10px;max-width:300px}
+  #dkTopActions{right:22px;gap:8px}
+  body.dk-top-off #dkTopBrand,body.dk-top-off #dkTopActions{display:none}
+  #dkTopBrand .dk-logo{width:36px;height:36px;border-radius:10px;object-fit:cover;cursor:pointer;flex:0 0 auto;border:1px solid rgba(232,194,122,.35);background:#000}
+  #dkTopBrand .dk-title{font:700 17px/1.1 Inter,system-ui,sans-serif;color:#eef4f0;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+  #dkTopBrand .dk-back,#dkTopActions .dk-ico{width:38px;height:38px;border-radius:11px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:#cfe3d6;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:16px;padding:0;position:relative}
+  #dkTopBrand .dk-back[hidden],#dkTopActions [hidden]{display:none!important}
+  #dkTopBrand .dk-back:hover,#dkTopActions .dk-ico:hover,#dkTopActions .dk-pill:hover{background:rgba(255,255,255,.09)}
+  #dkTopActions .dk-ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  #dkTopActions .dk-badge{position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#e5534b;color:#fff;font:700 10px/17px Inter,sans-serif;text-align:center}
+  #dkTopActions .dk-pill{height:38px;padding:0 14px;border-radius:11px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:#e6efe9;font:600 13px/1 Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;max-width:170px;overflow:hidden;text-overflow:ellipsis}
+
+  /* ---- remove the per-tab headers (and the space they took) ---- */
+  html body #f2sFeedExclusivePage .f2s-feed-head,
+  html body #f2sBoardExclusivePage .f2s-board-page-head,
+  html body #f2sEducationGroups .eg-head{display:none!important}
+  /* challenge/profile header: kept in the DOM (its bell/name/logout are driven from the bar) but takes no space */
+  html body #f2sChallengeShell .f2s-ch-wrap>.f2s-ch-top{position:absolute!important;width:0;height:0;margin:0!important;padding:0!important;border:0!important;overflow:visible;visibility:hidden}
+  html body #f2sChallengeShell .f2s-notify-panel{position:fixed!important;top:72px!important;right:22px!important;left:auto!important;visibility:visible!important;z-index:100070!important}
+  html body #f2sBoardExclusivePage{padding-top:22px!important}
+  html body #f2sChallengeShell{padding-top:22px!important}
+  html body #f2sFeedExclusivePage{padding-top:20px!important}
+  html body #f2sEducationGroups .eg-wrap{padding-top:16px!important}
+}
+@media (min-width:1100px) and (max-width:1399px){
+  html body #f2sGlobalNav{gap:0!important}
+  html body #f2sGlobalNav button[data-dest]{padding:0 9px!important;gap:5px!important;font-size:12.5px!important}
+  html body #f2sGlobalNav button[data-dest] .nav-ico{display:none!important}
+  #dkTopActions .dk-pill{max-width:110px;padding:0 10px}
+  #dkTopBrand .dk-title{font-size:15px}
+}
+
+
+/* small desktops: keep logo+title, menu and bell/name/logout from colliding */
+@media (min-width:1100px) and (max-width:1359px){
+  html body #f2sGlobalNav.f2s-global-nav button[data-dest] .nav-ico{display:none!important}
+  html body #f2sGlobalNav.f2s-global-nav button[data-dest]{padding:0 9px!important;font-size:12.5px!important}
+  html body #dkTopBrand .dk-title{max-width:118px;font-size:15px}
+  html body #dkTopActions{gap:6px;right:14px}
+  html body #dkTopBrand{left:14px}
+  html body #dkTopActions .dk-pill{max-width:92px;padding:0 9px;overflow:hidden;text-overflow:ellipsis}
+}
+
+</style>
+<script id="f2s-desktop-pro-sticky">
+/* Desktop only (>=1100px): study sticky offsets + the top bar (logo/title on the left; bell, name, Log out on the right). */
+(function(){
+  var mq=window.matchMedia('(min-width:1100px)'),$=function(i){return document.getElementById(i)};
+  var brand,acts,logo,titleEl,backBtn,searchBtn,bellBtn,badge,nameBtn,outBtn,logoSrc='',nameCache='';
+  var TITLES={home:'Fajr to Success',feed:'F2S Feed',leaderboard:'F2S Boards',study:'Study',challenge:'F2S Challenge',groups:'My Groups',profile:'F2Sian Profile',more:'More'};
+  var BELL='<svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg>';
+  function navBtn(d){return document.querySelector('#f2sGlobalNav button[data-dest="'+d+'"]')}
+  function activeDest(){var a=document.querySelector('#f2sGlobalNav button[data-dest].active');return a?a.getAttribute('data-dest'):'home'}
+  function wait(fn,ms,cb){var t0=Date.now();(function p(){var r=fn();if(r){cb(r);return}if(Date.now()-t0>ms)return;setTimeout(p,120)})()}
+  function build(){
+    if(brand)return;
+    brand=document.createElement('div');brand.id='dkTopBrand';
+    brand.innerHTML='<button type="button" class="dk-back" hidden aria-label="Back">\u2039</button><img class="dk-logo" alt="F2S" hidden><span class="dk-title">Fajr to Success</span>';
+    acts=document.createElement('div');acts.id='dkTopActions';
+    acts.innerHTML='<button type="button" class="dk-ico dk-search" hidden aria-label="Search">\u2315</button><button type="button" class="dk-ico dk-bell" aria-label="Notifications">'+BELL+'<span class="dk-badge" hidden>0</span></button><button type="button" class="dk-pill dk-name" hidden></button><button type="button" class="dk-pill dk-out" hidden>Log out</button>';
+    document.body.appendChild(brand);document.body.appendChild(acts);
+    logo=brand.querySelector('.dk-logo');titleEl=brand.querySelector('.dk-title');backBtn=brand.querySelector('.dk-back');
+    searchBtn=acts.querySelector('.dk-search');bellBtn=acts.querySelector('.dk-bell');badge=acts.querySelector('.dk-badge');nameBtn=acts.querySelector('.dk-name');outBtn=acts.querySelector('.dk-out');
+    logo.addEventListener('click',function(){var b=navBtn('home');if(b)b.click()});
+    titleEl.addEventListener('click',function(){var b=navBtn('home');if(b)b.click()});
+    backBtn.addEventListener('click',function(){var b=$('egBack');if(b)b.click()});
+    searchBtn.addEventListener('click',function(){var b=$('egSearch');if(b)b.click()});
+    nameBtn.addEventListener('click',function(){var b=navBtn('profile');if(b)b.click()});
+    bellBtn.addEventListener('click',function(){
+      /* run after this click finishes bubbling, otherwise the page's "click outside closes panel" handler shuts it again */
+      var np=$('f2sNotifyPanel'),wasOpen=!!(np&&np.classList.contains('open'));
+      setTimeout(function(){
+        var d=activeDest(),eg=$('egBell');
+        if(wasOpen&&d==='profile')return;
+        if(d==='groups'&&eg&&!eg.hidden){eg.click();return}
+        if($('f2sNotifyBell')&&(d==='profile')){$('f2sNotifyBell').click();return}
+        var p=navBtn('profile');if(p)p.click();
+        wait(function(){return $('f2sNotifyBell')},3500,function(b){setTimeout(function(){b.click()},350)});
+      },0);
+    });
+    outBtn.addEventListener('click',function(){
+      var find=function(){return $('chAccountLogout')};
+      if(find()&&(activeDest()==='challenge'||activeDest()==='profile')){find().click();return}
+      var c=navBtn('challenge');if(c)c.click();
+      wait(find,3500,function(b){b.click()});
+    });
+  }
+  function state(){try{return JSON.parse(localStorage.getItem('f2s_challenge_demo_v1')||'{}')}catch(e){return {}}}
+  function tick(){
+    if(!mq.matches){return}
+    var w=document.querySelector('.f2ss-wrap');
+    if(w){
+      var h=w.querySelector(':scope>.f2ss-head'),t=w.querySelector(':scope>#f2sImportantDayTicker');
+      var h1=h?h.offsetHeight:0,h2=t?t.offsetHeight:0,o2=h1+14,o3=o2+(h2?h2+14:0);
+      w.style.setProperty('--dk-o2',o2+'px');w.style.setProperty('--dk-o3',o3+'px');
+    }
+    build();
+    var nav=$('f2sGlobalNav'),off=!nav||getComputedStyle(nav).display==='none'||nav.getBoundingClientRect().height<10;
+    document.body.classList.toggle('dk-top-off',off);
+    if(off)return;
+    var d=activeDest();
+    if(!logoSrc){var im=document.querySelector('.f2s-feed-logo img,.f2s-ch-mark img,.f2s-board-page-mark img,img[alt="F2S Logo"]');if(im&&im.src){logoSrc=im.src;logo.src=logoSrc;logo.hidden=false}}
+    var title=TITLES[d]||'F2S';
+    if(d==='groups'){var gt=$('egTitle');if(gt&&gt.textContent.trim())title=gt.textContent.trim()}
+    if(titleEl.textContent!==title)titleEl.textContent=title;
+    var eb=$('egBack'),es=$('egSearch'),eg=$('egBell'),onG=d==='groups';
+    backBtn.hidden=!(onG&&eb&&!eb.hidden);searchBtn.hidden=!(onG&&es&&!es.hidden);
+    var st=state(),logged=!!st.loggedIn||!!$('chAccountLogout');
+    var pt=$('chProfileTop');if(pt&&pt.textContent.trim())nameCache=pt.textContent.replace(/^\s*\u25c9\s*/,'').trim();
+    var nm=nameCache||(st.profile&&st.profile.name)||'My Profile';
+    nameBtn.hidden=!logged;outBtn.hidden=!logged;
+    var nt='\u25c9 '+nm;if(nameBtn.textContent!==nt)nameBtn.textContent=nt;
+    var cnt=0;
+    if(onG&&eg&&!eg.hidden){var gb=$('egBellBadge');cnt=gb&&!gb.hidden?parseInt(gb.textContent,10)||0:0}
+    else{var nc=$('f2sNotifyCount');cnt=nc?parseInt(nc.textContent,10)||0:0}
+    badge.hidden=!(cnt>0);if(cnt>0)badge.textContent=cnt>99?'99+':String(cnt);
+    document.documentElement.style.setProperty('--dk-brand-w',Math.round(brand.getBoundingClientRect().width)+'px');
+    document.documentElement.style.setProperty('--dk-act-w',Math.round(acts.getBoundingClientRect().width)+'px');
+  }
+  window.addEventListener('resize',tick);
+  setInterval(tick,350);
+  document.addEventListener('DOMContentLoaded',tick);
+})();
+</script>
 </body>
 
 <style id="f2ss-time-picker-overflow-fix-v4">
@@ -38190,6 +38440,9 @@ body.f2s-home-drawer-open #f2sHomeDrawerShade{opacity:1;visibility:visible}
 @media(prefers-reduced-motion:reduce){
  #f2sHomeDrawer,#f2sHomeDrawerShade{transition:none}
 }
+html.f2s-offline #f2sInstallNudge{display:none!important}
+/* Offline mode: Study is the only page, so the Home drawer is unavailable. */
+html.f2s-offline body #f2sHomeEdgeHandle,html.f2s-offline body #f2sHomeDrawer,html.f2s-offline body #f2sHomeDrawerShade{display:none!important}
 </style>
 <div id="f2sHomeDrawerShade" aria-hidden="true"></div>
 <aside id="f2sHomeDrawer" aria-label="Home sidebar" aria-hidden="true">
@@ -38212,6 +38465,7 @@ body.f2s-home-drawer-open #f2sHomeDrawerShade{opacity:1;visibility:visible}
  const openHome=document.getElementById('f2sHomeDrawerOpen');
  if(!drawer||!shade||!handle||!openHome)return;
  const setOpen=on=>{
+  if(on&&window.f2sNet&&window.f2sNet.offline){try{window.f2sNet.askOnline&&window.f2sNet.askOnline()}catch(e){}on=false}
   document.body.classList.toggle('f2s-home-drawer-open',!!on);
   drawer.setAttribute('aria-hidden',on?'false':'true');
   handle.setAttribute('aria-expanded',on?'true':'false');
@@ -38222,6 +38476,7 @@ body.f2s-home-drawer-open #f2sHomeDrawerShade{opacity:1;visibility:visible}
  drawer.querySelector('.f2s-home-drawer-close')?.addEventListener('click',close);
  openHome.addEventListener('click',()=>{
   close();
+  if(window.f2sNet&&window.f2sNet.offline){try{window.f2sNet.askOnline&&window.f2sNet.askOnline()}catch(e){}return}
   const home=document.querySelector('#f2sGlobalNav button[data-dest="home"]');
   if(home)home.click();
   else{
@@ -39281,3 +39536,258 @@ body:not(.f2s-education-room-open) #f2sEducationGroups .eg-roomnav{display:none!
 #f2sStudySystemPage .f2ss-tabs .f2ss-tab.active::after{content:"";position:absolute;left:22%;right:22%;bottom:-1px;height:2px;border-radius:2px;background:#5ee6a8}
 </style>
 
+
+<style id="f2s-desktop-topnav-v1">
+/* ============================================================
+   F2S DESKTOP — professional top navigation (>= 861px only)
+   8 items always visible: Home · Feed · Board · Study · Challenge · Groups · Profile · More
+   Mobile / tablet (<= 860px) layout is untouched.
+   ============================================================ */
+:root{--f2s-tn-h:0px}
+@media (min-width:861px){
+:root{--f2s-tn-h:64px}
+html.f2s-immersive,html:has(body.f2s-education-room-open),html:has(.elg.open){--f2s-tn-h:0px}
+
+/* ---- the bar ---- */
+html body #f2sGlobalNav{
+ display:flex!important;visibility:visible!important;pointer-events:auto!important;
+ position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:auto!important;
+ width:100%!important;height:var(--f2s-tn-h,64px)!important;margin:0!important;box-sizing:border-box!important;
+ transform:none!important;contain:none!important;
+ flex-direction:row!important;align-items:center!important;justify-content:center!important;gap:4px!important;
+ padding:0 28px!important;border:0!important;border-bottom:1px solid rgba(220,230,235,.09)!important;border-radius:0!important;
+ background:linear-gradient(180deg,rgba(9,12,11,.96),rgba(6,8,7,.93))!important;
+ -webkit-backdrop-filter:blur(18px) saturate(1.25)!important;backdrop-filter:blur(18px) saturate(1.25)!important;
+ box-shadow:0 1px 0 rgba(0,0,0,.45),0 12px 34px rgba(0,0,0,.28)!important;
+ z-index:100060!important;
+}
+/* brand */
+html body #f2sGlobalNav::before{
+ content:"F2S";position:absolute;left:28px;top:50%;transform:translateY(-50%);
+ font:700 24px/1 Georgia,"Times New Roman",serif;letter-spacing:2px;color:#e8c27a;
+ padding-left:0;pointer-events:none;
+}
+html body #f2sGlobalNav::after{
+ content:"Fajr to Success";position:absolute;left:28px;top:calc(50% + 15px);
+ font:600 8.5px/1 Inter,system-ui,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#7d7357;pointer-events:none;
+}
+/* items */
+html body #f2sGlobalNav button[data-dest]{
+ position:relative!important;flex:0 0 auto!important;display:inline-flex!important;
+ flex-direction:row!important;align-items:center!important;justify-content:center!important;
+ gap:8px!important;height:40px!important;min-height:40px!important;width:auto!important;min-width:0!important;
+ padding:0 15px!important;margin:0!important;border:1px solid transparent!important;border-radius:10px!important;
+ background:transparent!important;box-shadow:none!important;color:#a3b2aa;
+ font:600 13.5px/1 Inter,system-ui,sans-serif!important;letter-spacing:.01em!important;white-space:nowrap!important;
+ cursor:pointer;transition:background-color .15s ease,color .15s ease,border-color .15s ease!important;
+}
+/* Home was moved to a drawer on mobile — on desktop it is a normal nav item */
+html body #f2sGlobalNav > button[data-dest="home"]{display:inline-flex!important}
+html body #f2sGlobalNav button[data-dest] .nav-ico{
+ width:18px!important;height:18px!important;flex:0 0 18px!important;font-size:0!important;display:inline-flex!important;align-items:center;justify-content:center;
+}
+html body #f2sGlobalNav button[data-dest] .nav-ico svg{width:18px!important;height:18px!important;display:block!important}
+html body #f2sGlobalNav button[data-dest] .nav-label{display:inline!important;position:static!important;font:inherit!important;line-height:1!important;white-space:nowrap}
+html body #f2sGlobalNav button[data-dest]:not(.active):hover{
+ background:rgba(255,255,255,.055)!important;color:#e9f2ed!important;transform:none!important;box-shadow:none!important;
+}
+html body #f2sGlobalNav button[data-dest]:active{transform:none!important}
+html body #f2sGlobalNav button[data-dest].active{color:#8ff0c6}
+html body #f2sGlobalNav button[data-dest="profile"].active,html body #f2sGlobalNav button[data-dest="feed"].active,html body #f2sGlobalNav button[data-dest="leaderboard"].active{color:#e5c47a}
+html body #f2sGlobalNav button[data-dest].active{
+ background:rgba(255,255,255,.055)!important;border-color:rgba(255,255,255,.07)!important;box-shadow:none!important;transform:none!important;
+}
+/* active underline, sits on the bar's bottom edge, follows each item's own accent colour */
+html body #f2sGlobalNav button[data-dest].active::after{
+ content:"";position:absolute;left:14px;right:14px;bottom:-13px;height:2px;border-radius:2px;background:currentColor;
+}
+html body #f2sGlobalNav button[data-dest]:focus-visible{outline:2px solid rgba(143,240,198,.65)!important;outline-offset:2px}
+
+/* ---- More dropdown: hangs under the More button ---- */
+html body #f2sMoreMenu{
+ top:calc(var(--f2s-tn-h,64px) + 8px)!important;bottom:auto!important;right:24px;
+ width:330px!important;max-height:calc(100vh - var(--f2s-tn-h,64px) - 24px)!important;
+ border-radius:16px!important;box-shadow:0 24px 60px rgba(0,0,0,.6)!important;z-index:2147482000!important;
+}
+
+/* ---- home-drawer edge handle is redundant now (Home is in the bar) ---- */
+html body #f2sHomeEdgeHandle{display:none!important}
+
+/* ---- make room under the bar ---- */
+html body{padding-top:var(--f2s-tn-h,64px)!important}
+html body #f2sFeedExclusivePage,
+html body #f2sBoardExclusivePage,
+html body #f2sStudySystemPage,
+html body #f2sChallengeShell,
+html body #f2sEducationGroups{top:var(--f2s-tn-h,64px)!important}
+
+/* home page: sticky site header + sidebar sit below the bar */
+html body .site-header{top:var(--f2s-tn-h,64px)!important}
+html body .desktop-sidebar{top:calc(124px + var(--f2s-tn-h,64px))!important;max-height:calc(100vh - 136px - var(--f2s-tn-h,64px))!important;scroll-margin-top:calc(124px + var(--f2s-tn-h,64px))!important}
+html{scroll-padding-top:calc(var(--f2s-tn-h,64px) + 76px)}
+
+/* ---- the old floating left rail needed side gutters; the bar doesn't ---- */
+html body #f2sBoardExclusivePage{padding:32px 40px 56px!important}
+html body .f2s-board-page #boards{margin-left:0!important;margin-right:0!important}
+html body #f2sChallengeShell{padding:28px 40px 56px!important}
+html body #f2sStudySystemPage{padding:24px 28px 56px!important}
+html body #f2sFeedExclusivePage{padding:24px 16px 56px!important}
+html body #f2sChallengeShell .f2s-calendar-independent-stack{padding-bottom:36px!important}
+html body #f2sEducationGroups{padding-bottom:56px!important}
+}
+
+/* ---- narrower desktops / small laptops: drop the brand, tighten items ---- */
+@media (min-width:861px) and (max-width:1099px){
+ html body #f2sGlobalNav::before,html body #f2sGlobalNav::after{display:none}
+ html body #f2sGlobalNav{padding:0 12px!important;gap:2px!important}
+ html body #f2sGlobalNav button[data-dest]{padding:0 10px!important;gap:6px!important;font-size:12.5px!important}
+}
+/* ---- large screens: a touch more air ---- */
+@media (min-width:1500px){
+ html body #f2sGlobalNav{gap:8px!important}
+ html body #f2sGlobalNav button[data-dest]{padding:0 18px!important;font-size:14px!important}
+ html body #f2sGlobalNav::before,html body #f2sGlobalNav::after{left:max(28px,calc((100vw - 1560px)/2 + 28px))}
+}
+@media (prefers-reduced-motion:reduce){html body #f2sGlobalNav button[data-dest]{transition:none!important}}
+</style>
+<script id="f2s-desktop-topnav-v1-js">
+/* Anchor the More dropdown under the More button on desktop. */
+(function(){
+ function init(){
+  var nav=document.getElementById('f2sGlobalNav'),menu=document.getElementById('f2sMoreMenu');
+  if(!nav||!menu)return;
+  function place(){
+   if(window.innerWidth<861){menu.style.removeProperty('right');return}
+   var b=nav.querySelector('button[data-dest="more"]');if(!b)return;
+   var r=b.getBoundingClientRect();
+   menu.style.setProperty('right',Math.max(16,Math.round(window.innerWidth-r.right))+'px','important');
+  }
+  try{new MutationObserver(place).observe(menu,{attributes:true,attributeFilter:['class']})}catch(e){}
+  window.addEventListener('resize',place);
+  nav.addEventListener('click',place,true);
+  place();
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();
+</script>
+
+<script id="f2s-pip-timer">
+/* F2S floating study timer: Document Picture-in-Picture (Chrome/Edge desktop). Hidden where unsupported. */
+(function(){
+ if(!('documentPictureInPicture' in window))return;
+ var pipWin=null,obs=null,iv=null;
+ var $=function(id){return document.getElementById(id)};
+ function offline(){try{return navigator.onLine===false||document.documentElement.classList.contains('f2s-offline')||!!(window.f2sNet&&window.f2sNet.offline)}catch(e){return false}}
+ var CSS=''
+ +'*{box-sizing:border-box}html,body{margin:0;height:100%}'
+ +'body{font-family:Inter,system-ui,-apple-system,sans-serif;color:#e4f0e6;user-select:none;-webkit-user-select:none;overflow:hidden;background:#080d0a}'
+ +'.w{position:relative;height:100%;padding:13px 15px 12px;display:flex;flex-direction:column;border:1px solid #20372a;overflow:hidden;'
+ +'background:radial-gradient(460px 180px at 100% 0%,rgba(77,130,91,.13),transparent 65%),linear-gradient(145deg,#101a13,#080d0a 75%);box-shadow:inset 0 1px #ffffff08}'
+ +'.top{display:flex;align-items:center;justify-content:space-between}'
+ +'.k{font:800 9px/1 Inter,system-ui,sans-serif;letter-spacing:.19em;color:#7fa98c;text-transform:uppercase}'
+ +'.st{display:flex;align-items:center;gap:6px;font:700 9px/1 Inter,system-ui,sans-serif;letter-spacing:.14em;color:#6f8a77;text-transform:uppercase}'
+ +'.dot{width:6px;height:6px;border-radius:50%;background:#3d5546}'
+ +'.run .dot{background:#5ee6a8;animation:p 1.8s ease-out infinite}.run .st{color:#9bc6a4}'
+ +'@keyframes p{0%{box-shadow:0 0 0 0 rgba(94,230,168,.5)}100%{box-shadow:0 0 0 7px rgba(94,230,168,0)}}'
+ +'.mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0}'
+ +'#t{font:500 30px/1 "JetBrains Mono",ui-monospace,Menlo,monospace;letter-spacing:-.07em;font-variant-numeric:tabular-nums;color:#e4f0e6}'
+ +'#c{margin-top:7px;min-height:9px;font:700 9px/1 Inter,system-ui,sans-serif;letter-spacing:.16em;color:#6f8a77;text-transform:uppercase;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+ +'#br{margin-top:6px;font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:.02em;color:#7fa98c;display:none}'
+ +'.bar{height:2px;border-radius:9px;background:rgba(255,255,255,.08);overflow:hidden}'
+ +'.bar i{display:block;height:100%;width:0;border-radius:9px;background:#5ee6a8;transition:width .25s}'
+ +'.meta{display:flex;justify-content:space-between;margin-top:4px;font:500 8.5px/1 Inter,system-ui,sans-serif;color:#829187}'
+ +'.pw{margin-top:7px;display:none}.pw.on{display:block}.pw .pr{display:flex;justify-content:space-between;align-items:baseline;margin-top:4px}'
+ +'.pw .pn{font:800 8.5px/1 Inter,system-ui,sans-serif;letter-spacing:.16em;color:#7fa98c;text-transform:uppercase}.pw .pl{font:500 8.5px/1 Inter,system-ui,sans-serif;color:#829187}'
+ +'.ctl{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:9px}'
+ +'button{border:1px solid rgba(255,255,255,.11);cursor:pointer;display:grid;place-items:center;padding:0;width:27px;height:27px;border-radius:50%;background:rgba(255,255,255,.045);color:#c3d4c9;transition:background .15s,border-color .15s,color .15s,transform .12s}'
+ +'button:hover{background:rgba(255,255,255,.09);color:#e4f0e6}button:active{transform:scale(.93)}'
+ +'button svg{width:12px;height:12px;display:block;pointer-events:none}'
+ +'#b{background:linear-gradient(145deg,#244a31,#14291b);border-color:#477454;color:#e0f0e3}#b:hover{background:linear-gradient(145deg,#2c5a3b,#183222)}'
+ +'#b svg{fill:currentColor}.s svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}'
+ +'.ip{display:none}.run .ip{display:block}.run .ic{display:none}';
+ var PLAY='<svg class="ic" viewBox="0 0 24 24"><path d="M8 5.6v12.8a1 1 0 0 0 1.52.85l10.2-6.4a1 1 0 0 0 0-1.7L9.52 4.75A1 1 0 0 0 8 5.6Z"/></svg>';
+ var PAUSE='<svg class="ip" viewBox="0 0 24 24"><rect x="6.2" y="5" width="4.2" height="14" rx="1.4"/><rect x="13.6" y="5" width="4.2" height="14" rx="1.4"/></svg>';
+ var HTML='<div class="w" id="w"><div class="top"><span class="k">Fajr to Success</span><span class="st"><i class="dot"></i><span id="s">Ready</span></span></div>'
+ +'<div class="mid"><div id="t">00:00:00</div><div id="c"></div><div id="br"></div></div>'
+ +'<div><div class="bar"><i id="f"></i></div><div class="meta"><span id="p"></span><span id="r"></span></div>'
+ +'<div class="pw" id="pw"><div class="bar"><i id="pf"></i></div><div class="pr"><span class="pn" id="pn"></span><span class="pl" id="pl"></span></div></div></div>'
+ +'<div class="ctl"><button class="s" id="x" type="button" title="Back to F2S" aria-label="Back to F2S"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8 8M10 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg></button>'
+ +'<button id="b" type="button" aria-label="Start or pause">'+PLAY+PAUSE+'</button>'
+ +'<button class="s" id="z" type="button" title="Close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>';
+
+ function prayer(){
+  try{
+   var pc=JSON.parse(localStorage.getItem('f2s_prayer_times_v1')||'null'),n=new Date(),z=function(x){return(x<10?'0':'')+x};
+   var today=n.getFullYear()+'-'+z(n.getMonth()+1)+'-'+z(n.getDate());
+   if(!pc||!pc.t||pc.day!==today)return null; /* only trust times saved for today */
+   var m=function(s){var a=String(s).split(':');return(+a[0])*60+(+a[1])};
+   var T=pc.t,names=['Fajr','Dhuhr','Asr','Maghrib','Isha'],st=[],i;
+   for(i=0;i<5;i++){if(!/^\d{1,2}:\d{2}$/.test(String(T[names[i]])))return null;st.push(m(T[names[i]]))}
+   if(!/^\d{1,2}:\d{2}$/.test(String(T.Sunrise)))return null;
+   var en=[m(T.Sunrise),st[2],st[3]-20,st[4],st[0]+1440]; /* ends where the forbidden time starts: Fajr at sunrise, Asr 20 min before sunset (Maghrib) */
+   var c=n.getHours()*60+n.getMinutes()+n.getSeconds()/60;
+   for(i=0;i<5;i++){var a=st[i],b=en[i],cc=c;if(i===4&&c<st[0])cc=c+1440;
+    if(cc>=a&&cc<b)return{n:names[i],left:b-cc,f:(cc-a)/(b-a)}}
+   /* between waqts (e.g. after sunrise): show time until next */
+   for(i=0;i<5;i++){if(st[i]>c)return{n:names[i],next:st[i]-c,f:0}}
+   return null;
+  }catch(e){return null}
+ }
+ function lt(x){x=Math.max(0,Math.round(x));var h=Math.floor(x/60);return(h?h+'h ':'')+(x%60)+'m'}
+ function sync(){
+  if(!pipWin||pipWin.closed)return stop();
+  if(offline()){try{pipWin.close()}catch(e){}return stop()}
+  var d=pipWin.document,g=function(i){return d.getElementById(i)};
+  var t=$('f2ssTimer'),c=$('f2ssTimerCap'),pr=$('f2ssProgress'),pl=$('f2ssProgressLabel'),rm=$('f2ssRemaining'),s=$('f2ssStart'),bl=$('f2ssBreakLine'),bt=$('f2ssBreakTime');
+  if(t)g('t').textContent=t.textContent;
+  g('c').textContent=c?c.textContent.trim():'';
+  g('p').textContent=pl?pl.textContent:'';
+  g('r').textContent=rm?rm.textContent:'';
+  if(pr)g('f').style.width=pr.style.width||'0';
+  var pz=prayer(),pw=g('pw');
+  if(pz){pw.classList.add('on');g('pn').textContent=pz.n;g('pl').textContent=pz.next!=null?('starts in '+lt(pz.next)):(lt(pz.left)+' left');g('pf').style.width=Math.round(pz.f*100)+'%'}else pw.classList.remove('on');
+  var running=!!s&&/pause/i.test(s.getAttribute('aria-label')||'');
+  var onBreak=!!bl&&!bl.hidden;
+  g('br').style.display=onBreak?'block':'none';
+  if(onBreak&&bt)g('br').textContent='☕ Break '+bt.textContent;
+  d.getElementById('w').classList.toggle('run',running);
+  g('s').textContent=running?'Focusing':(/resume/i.test((s&&s.getAttribute('aria-label'))||'')?'Paused':'Ready');
+  g('b').title=running?'Pause':'Start / Resume';
+ }
+ function stop(){try{obs&&obs.disconnect()}catch(e){}clearInterval(iv);obs=iv=null;pipWin=null}
+ function toggle(){var s=$('f2ssStart');if(s)s.click();setTimeout(sync,150)}
+ async function open(){
+  if(offline())return;
+  if(pipWin&&!pipWin.closed){pipWin.focus();return}
+  try{pipWin=await window.documentPictureInPicture.requestWindow({width:270,height:178})}catch(e){return}
+  var d=pipWin.document;
+  d.head.innerHTML='<meta charset="utf-8"><title>F2S Timer</title>';
+  Array.prototype.forEach.call(document.querySelectorAll('link[rel="stylesheet"][href*="fonts.googleapis"]'),function(l){d.head.appendChild(l.cloneNode(true))});
+  var st=d.createElement('style');st.textContent=CSS;d.head.appendChild(st);
+  d.body.innerHTML=HTML;
+  d.getElementById('b').addEventListener('click',toggle);
+  d.getElementById('x').addEventListener('click',function(){try{window.focus()}catch(e){}pipWin&&pipWin.close()});
+  d.getElementById('z').addEventListener('click',function(){pipWin&&pipWin.close()});
+  d.addEventListener('keydown',function(e){if(e.code==='Space'){e.preventDefault();toggle()}});
+  pipWin.addEventListener('pagehide',stop);
+  var t=$('f2ssTimer');
+  if(t){obs=new MutationObserver(sync);obs.observe(t,{childList:true,characterData:true,subtree:true})}
+  iv=setInterval(sync,500);sync();
+ }
+ function inject(){
+  var line=document.querySelector('#f2sStudySystemPage .f2ss-timer-line');
+  if(!line)return false;
+  var ex=$('f2ssPipBtn');
+  if(ex){ex.style.display=offline()?'none':'';return true}
+  var b=document.createElement('button');
+  b.id='f2ssPipBtn';b.type='button';b.className='f2ss-reset-inline';b.title='Floating timer';b.setAttribute('aria-label','Floating timer');
+  b.innerHTML='<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.2"/><rect x="12" y="11" width="6.5" height="5" rx="1.2" fill="currentColor" stroke="none"/></svg>';
+  b.addEventListener('click',open);
+  b.style.display=offline()?'none':'';
+  line.appendChild(b);return true;
+ }
+ var n=0,w=setInterval(function(){if(inject()||++n>60)clearInterval(w)},500);
+ setInterval(inject,1500);
+ window.addEventListener('offline',function(){inject();sync()});window.addEventListener('online',inject);
+})();
+</script>
