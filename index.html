@@ -72,11 +72,29 @@
   if(prev&&Array.isArray(prev.tasks)&&(!prev.owner||prev.owner===own))prev.tasks.forEach(function(t){if(t&&!t.repeatForeverDaily&&!have[tk(t)]&&alive(t,tm)){tasks.push(t);have[tk(t)]=1}});
   var snap={owner:own,t:Date.now(),tasks:tasks,deletedTasks:o.deletedTasks||[],deletedTasksAt:o.deletedTasksAt||{},deletedSessions:o.deletedSessions||[],deletedBreaks:o.deletedBreaks||[],deletedPrayers:o.deletedPrayers||[]};
   try{rawSet.call(LS,VK,JSON.stringify(snap))}catch(e){}
+  /* OFFLINE FIX: independent tasks backup (no owner check; key does not start with f2s_ so account-switch wipe + cloud sync never touch it) */
+  try{if((o.tasks||[]).length)rawSet.call(LS,'__f2s_tasks_bak_v2',JSON.stringify({t:Date.now(),tasks:o.tasks,deletedTasks:o.deletedTasks||[],deletedTasksAt:o.deletedTasksAt||{}}))}catch(e){}
+  /* OFFLINE FIX 5: independent sessions backup (non-cloud key: survives account-switch wipe / cloud overwrite) so per-task time never resets offline */
+  try{var ss=Array.isArray(o.sessions)?o.sessions.slice(-400):[];if(ss.length)rawSet.call(LS,'__f2s_sessions_bak_v1',JSON.stringify({t:Date.now(),sessions:ss,deletedSessions:(o.deletedSessions||[]).slice(-2000)}))}catch(e){}
   var full={owner:own,t:Date.now()};Object.keys(o).forEach(function(k){full[k]=o[k]});
   full.tasks=tasks;pend=full;clearTimeout(pt);pt=setTimeout(flushIdb,400);
  }
  /* 1) synchronous restore before the app reads its data */
  try{var cur0=J(LS.getItem(KEY)),v0=J(LS.getItem(VK));if(v0){var base=(cur0&&typeof cur0==='object')?cur0:{};if(restore(base,v0))rawSet.call(LS,KEY,JSON.stringify(base))}}catch(e){}
+ /* 1b) OFFLINE FIX: study data has no tasks but the independent backup does -> bring them back (deleted ones stay deleted) */
+ try{var c1=J(LS.getItem(KEY))||{},b1=J(LS.getItem('__f2s_tasks_bak_v2'));
+  if(b1&&Array.isArray(b1.tasks)&&b1.tasks.length&&!(Array.isArray(c1.tasks)&&c1.tasks.length)){
+   var tm1=union(tomb(b1),tomb(c1)),rest=b1.tasks.filter(function(t){return t&&alive(t,tm1)});
+   if(rest.length){c1.tasks=rest;rawSet.call(LS,KEY,JSON.stringify(c1))}}
+ }catch(e){}
+ /* 1c) OFFLINE FIX 5: bring back saved sessions that are missing from the study data (deleted ones stay deleted) */
+ try{var c2=J(LS.getItem(KEY))||{},b2=J(LS.getItem('__f2s_sessions_bak_v1'));
+  if(b2&&Array.isArray(b2.sessions)&&b2.sessions.length){
+   var dd={};[(c2.deletedSessions||[]),(b2.deletedSessions||[])].forEach(function(a){a.forEach(function(x){dd[String(x)]=1})});
+   var cs=Array.isArray(c2.sessions)?c2.sessions:[],have2={};cs.forEach(function(x){have2[sk(x)]=1});
+   var add=b2.sessions.filter(function(x){return x&&!have2[sk(x)]&&!(x.at&&dd[String(x.at)])});
+   if(add.length){c2.sessions=cs.concat(add);rawSet.call(LS,KEY,JSON.stringify(c2))}}
+ }catch(e){}
  /* 2) mirror every write of the study data (before the write, so it survives a full-storage failure) */
  Storage.prototype.setItem=function(k,val){
   if(this===LS&&k===KEY){try{mirror(val)}catch(e){}}
@@ -230,9 +248,9 @@
   busy=true;phase='';renderBar();renderSheet();
   return N.probe(6000).then(function(ok){
    if(!ok){busy=false;phase='fail';failMsg='No internet connection yet';renderBar();renderSheet();toast('Still no internet connection','warn');clearTimeout(pulseT);pulseT=setTimeout(function(){phase='';renderBar();renderSheet()},5000);return false}
-   var studied=N.studiedOffline();
+   var studied=N.studiedOffline(),wantTotal=studyNow();
    N.setOffline(false);toast('Back online \u00B7 syncing your study\u2026','ok');
-   return refreshAuth().then(function(){return syncAll(0)}).then(function(saved){
+   return refreshAuth().then(function(){return syncAll(0)}).then(function(saved){return safe(window.__f2sEnsureServerTotal?window.__f2sEnsureServerTotal(wantTotal):true).then(function(){return saved})}).then(function(saved){
     busy=false;phase=saved?'done':'partial';renderBar();renderSheet();refreshRows();
     clearTimeout(pulseT);pulseT=setTimeout(function(){if(phase==='done'||phase==='partial'){phase='';renderSheet()}},3500);
     repaint();
@@ -14525,7 +14543,7 @@ body.f2s-challenge-open{overflow:hidden}body.f2s-challenge-open #root{visibility
 
 async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap"><div class="f2s-ch-top"><div class="f2s-ch-brand"><div class="f2s-ch-mark f2s-shared-brand-mark"><img decoding="async" src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><b>FAJR TO SUCCESS</b><small>SECURE PASSWORD RECOVERY</small></div></div></div><section class="f2s-ch-login"><div class="f2s-ch-kicker">PASSWORD RESET</div><h1>Choose a new password</h1><p>Enter a new password for your F2Sian account. Open this page from the secure reset link sent to your Gmail.</p><form id="chRecoveryForm" class="f2s-ch-login-form"><label class="f2s-ch-field">New password<input name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label><label class="f2s-ch-field">Confirm new password<input name="confirm" type="password" minlength="8" autocomplete="new-password" required placeholder="Re-enter password"></label><button class="f2s-ch-btn primary" type="submit">Save new password →</button></form><p id="chRecoveryStatus" class="f2s-ch-note" role="status"></p></section></div>`; $('chRecoveryForm').onsubmit=async e=>{e.preventDefault();const d=new FormData(e.currentTarget),pw=String(d.get('password')||''),confirmPw=String(d.get('confirm')||''),out=$('chRecoveryStatus');if(pw.length<8){out.textContent='Use at least 8 characters.';return}if(pw!==confirmPw){out.textContent='Passwords do not match.';return}const btn=e.currentTarget.querySelector('button[type=submit]');btn.disabled=true;try{const q=await window.f2sSupabase.auth.updateUser({password:pw});if(q.error)throw q.error;out.textContent='Password updated successfully. You can now use your new password to sign in.';setTimeout(async()=>{await window.f2sSupabase.auth.signOut();authMode='signin';renderLogin()},1200)}catch(err){out.textContent='Password update failed: '+(err.message||err)}finally{btn.disabled=false}}}
  async function fetchMemberProfile(){if(!window.f2sSupabase)return null;const {data:{user}}=await window.f2sSupabase.auth.getUser();authUser=user||null;if(!authUser)return null;let q=await window.f2sSupabase.from('f2s_member_profiles').select('user_id,display_name,full_name,group_name,f2s_id,verified,created_at,updated_at,bio,institution,subject,bio_public,institution_public,subject_public').eq('user_id',authUser.id).maybeSingle();if(q.error&&/bio|institution|subject/i.test(String(q.error.message||'')))q=await window.f2sSupabase.from('f2s_member_profiles').select('user_id,display_name,full_name,group_name,f2s_id,verified,created_at,updated_at').eq('user_id',authUser.id).maybeSingle();if(q.error)throw q.error;memberProfile=q.data||null;if(memberProfile){try{localStorage.setItem('f2s_net_mode_profile',JSON.stringify(memberProfile))}catch(e){}state.profile={name:memberProfile.display_name||'',fullName:memberProfile.full_name||'',id:memberProfile.f2s_id||'',group:memberProfile.group_name||'F2sians'};state.loggedIn=true;save()}else{/* Preserve the current local profile/session UI during a transient or mismatched profile lookup; do not force the onboarding screen here. */if(authUser){state.loggedIn=!!state.loggedIn;}}return memberProfile}
- async function f2sLogoutAccount(){if(!await f2sConfirm('Log out of your F2S account on this device? You can sign in again with your registered email and password.'))return;try{if(window.f2sSupabase?.auth){const r=await window.f2sSupabase.auth.signOut({scope:'local'});if(r.error)throw r.error}}catch(err){toast('Logout failed: '+(err.message||err));return}try{localStorage.removeItem('f2s_net_mode_profile');localStorage.removeItem('f2s_challenge_session_synced')}catch(e){}memberProfile=null;authUser=null;state={...defaultState,profile:{...defaultState.profile},days:{},challenges:[{id:'current-default',kind:'current',...defaultState.challenge},{id:'gold-default',kind:'locked',...defaultState.challenge2,unlockStreak:15}],challengeRecords:{},joinedChallengeIds:[],activeChallengeId:null};save();try{feedProfile=null;feedUserId=null;feedLastSync=0}catch(e){}shell.classList.remove('show');document.body.classList.remove('f2s-challenge-open');history.pushState({f2sType:'page',f2sPage:'home'},'','#/home');window.__f2sCurrentPage='home';window.dispatchEvent(new PopStateEvent('popstate',{state:{f2sType:'page',f2sPage:'home'}}));updateNav();toast('You have been logged out.');}
+ async function f2sLogoutAccount(){if(!await f2sConfirm('Log out of your F2S account on this device? You can sign in again with your registered email and password.'))return;window.__f2sGuardOff=Date.now()+20000;try{if(window.f2sSupabase?.auth){const r=await window.f2sSupabase.auth.signOut({scope:'local'});if(r.error)throw r.error}}catch(err){toast('Logout failed: '+(err.message||err));return}try{localStorage.removeItem('f2s_net_mode_profile');localStorage.removeItem('f2s_challenge_session_synced')}catch(e){}memberProfile=null;authUser=null;state={...defaultState,profile:{...defaultState.profile},days:{},challenges:[{id:'current-default',kind:'current',...defaultState.challenge},{id:'gold-default',kind:'locked',...defaultState.challenge2,unlockStreak:15}],challengeRecords:{},joinedChallengeIds:[],activeChallengeId:null};save();try{feedProfile=null;feedUserId=null;feedLastSync=0}catch(e){}shell.classList.remove('show');document.body.classList.remove('f2s-challenge-open');history.pushState({f2sType:'page',f2sPage:'home'},'','#/home');window.__f2sCurrentPage='home';window.dispatchEvent(new PopStateEvent('popstate',{state:{f2sType:'page',f2sPage:'home'}}));updateNav();toast('You have been logged out.');}
  window.f2sLogoutAccount=f2sLogoutAccount;
 
  /* ---- Google login (web redirect, or system browser + custom scheme in the APK) ---- */
@@ -16506,6 +16524,7 @@ May Allah make this journey beneficial for both of us. Please remember me in you
     try{
       const OWNER_KEY='f2s_cloud_owner_v1';
       const prevOwner=localStorage.getItem(OWNER_KEY);
+      if(prevOwner && prevOwner!==nextUser && (!navigator.onLine || (window.f2sNet && window.f2sNet.offline))){ say('local','Saved on this device','Changes sync automatically when you are back online.'); return; }
       if(prevOwner && prevOwner!==nextUser){
         const wipe=[];
         for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(isCloudKey(k))wipe.push(k)}
@@ -29633,7 +29652,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  const serverBase=()=>{const sc=window.__f2sServerCompleted;if(!sc||sc.day!==today())return 0;const base=Math.max(0,Number(sc.sec)||0),at=Number(sc.at);if(sc.at==null||!Number.isFinite(at))return base;let now=0;try{now=totalFor(x=>x.date===today())+elapsed}catch(_){}return base+Math.max(0,now-at)};
  window.__f2sServerBase=serverBase;
  const serverTodayTotal=()=>{const sc=window.__f2sServerCompleted;if(!sc||sc.day!==today())return 0;return serverBase()+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0)};
- const syncServerAfterEdit=()=>{try{window.__f2sServerSetToday?.(totalFor(x=>x.date===today())+elapsed)}catch(_){}};
+ const syncServerAfterEdit=()=>{try{window.__f2ssSnapReset&&window.__f2ssSnapReset()}catch(_){}try{window.__f2sServerSetToday?.(totalFor(x=>x.date===today())+elapsed)}catch(_){}};
  const serverExtra=()=>{const local=totalFor(x=>x.date===today())+(elapsed+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0));return Math.max(0,serverTodayTotal()-local)};
 
  let studyCalendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1);
@@ -29743,18 +29762,49 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   };
   ['f2ssTaskTimers','f2ssTasks','f2ssPlans','f2ssStudyCalDays','f2ssFocusMapGrid','f2ssDayTimeline','f2ssReportHours','f2ssSubjectLegend','f2ssGoalLegend','f2ssSessions','f2ssTodoDays'].forEach(id=>guard(document.getElementById(id)));
  })();
+ /* OFFLINE FIX 7: today's total never goes down by itself (only explicit delete/edit lowers it). Not a cloud key (no f2s_ prefix). */
+ (function(){var K='__hw_total_v1',mem=null,lastW=0;
+  function load(){try{var j=JSON.parse(localStorage.getItem(K)||'null');return(j&&j.day===today())?(Number(j.v)||0):0}catch(e){return 0}}
+  window.__f2sHWGet=function(){if(!mem||mem.day!==today())mem={day:today(),v:load()};return mem.v};
+  window.__f2sHWSet=function(v,force){v=Math.max(0,Math.floor(Number(v)||0));var c=window.__f2sHWGet();if(force||v>c){mem={day:today(),v:v};if(force||Date.now()-lastW>4000){lastW=Date.now();try{localStorage.setItem(K,JSON.stringify(mem))}catch(e){}}}};
+  window.addEventListener('pagehide',function(){try{if(mem)localStorage.setItem(K,JSON.stringify(mem))}catch(e){}});
+  document.addEventListener('visibilitychange',function(){try{if(mem)localStorage.setItem(K,JSON.stringify(mem))}catch(e){}});
+ })();
+ /* same offline-safe saved time for the active task (timer view / duration goal), so every place agrees with the task list */
+ window.__f2ssSavedFor=function(name,saved){return window.__f2ssTaskLoss(name,saved,false)};
+ /* OFFLINE FIX 8: a task's saved time must never silently fall back to 0 (online or offline). If the saved sessions of a task suddenly shrink
+    (storage reload / merge / restore glitch) the lost part is remembered and shown until the sessions come back. Cleared by a real delete/edit. */
+ (function(){var K='__f2ss_taskloss_v1',st=null;
+  function load(){if(st&&st.day===today())return st;try{var j=JSON.parse(localStorage.getItem(K)||'null');st=(j&&j.day===today())?j:{day:today(),p:{},o:{},f:{}}}catch(e){st={day:today(),p:{},o:{},f:{}}}return st}
+  window.__f2ssTaskLoss=function(name,a,write){
+   a=Math.max(0,Math.floor(Number(a)||0));var S=load(),p=S.p[name],o=S.o[name]||0,f=S.f[name]||0,ch=false;
+   if(p==null){if(write){S.p[name]=a;ch=true}}
+   else if(a<p){if(write){if(!o)S.f[name]=p;S.o[name]=o+(p-a);S.p[name]=a;ch=true}o=o+(p-a)}
+   else if(o>0&&a>=f){if(write){S.o[name]=0;S.f[name]=0;ch=true}o=0}
+   if(write&&p!=null&&a!==p&&!ch){S.p[name]=a;ch=true}
+   if(write&&p!=null&&a>p&&!ch){S.p[name]=a;ch=true}
+   if(ch){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}
+   return a+o};
+  window.__f2ssSnapReset=function(){st=null;try{localStorage.removeItem(K)}catch(e){}};
+ })();
+ /* OFFLINE FIX 3: per-task time is computed from local sessions only. Keep a device snapshot of it so it never drops to 00:00:00 offline. */
+ window.__f2ssTaskSnap=function(name,saved,live,active){
+  var d=window.__f2ssTaskLoss(name,saved,true);
+  return {saved:d,total:d+live};
+ };
+
  function render(){
   const live=elapsed+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0);
   if(pomodoro){const left=pomoSettings.focus-live;const abs=Math.abs(left);$('f2ssTimer').textContent=(left<0?'-':'')+clock(abs);$('f2ssTimer').setAttribute('aria-label',left<0?`Pomodoro overtime ${clock(abs)}`:`Pomodoro remaining ${clock(abs)}`)}else{$('f2ssTimer').textContent=clock(live);$('f2ssTimer').removeAttribute('aria-label')}
-  const todaySaved=totalFor(x=>x.date===today()),__sc=window.__f2sServerCompleted,__srv=(__sc&&__sc.day===today())?serverBase()+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0):0,todaySecs=Math.max(todaySaved+live,__srv),weekSecs=totalFor(x=>x.date>=monday()&&x.date<=today())+live+serverExtra(),dailyTarget=personalGoal(),pct=Math.min(100,todaySecs/dailyTarget*100);window.__f2sTodayStudyTotal=()=>Math.max(0,totalFor(x=>x.date===today())+current(),serverTodayTotal());window.__f2sSavedStudyTotal=()=>Math.max(0,totalFor(x=>x.date===today()));window.__f2sDailyGoalSeconds=()=>personalGoal();window.__f2sCardInfo=()=>{try{const live=current(),tk=data.tasks.find(t=>t.text===activeTaskText&&t.date===today()&&Number(t.duration)>0)||data.tasks.find(t=>t.text===activeTaskText&&Number(t.duration)>0);return{pomodoro:!!pomodoro,pomoFocus:Number(pomoSettings.focus)||0,taskGoal:tk?Number(tk.duration)*60:0,taskDone:tk?totalFor(x=>x.date===today()&&x.subject===activeTaskText)+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):elapsed):0,week:Math.max(0,totalFor(x=>x.date>=monday()&&x.date<=today())+live+serverExtra())}}catch(_){return{}}};window.__f2sReconcileTotal=()=>Math.max(0,totalFor(x=>x.date===today())+elapsed);
-  if(window.__f2sTimerViews){try{window.__f2sTimerViews.paint({pomodoro:!!pomodoro,running:!!running,live:live,total:todaySecs,subject:activeTaskText?(totalFor(x=>x.date===today()&&x.subject===activeTaskText)+live):0,subjectName:activeTaskText||''})}catch(_tv){}}else if(!pomodoro){$('f2ssTimer').textContent=clock(todaySecs);$('f2ssTimer').setAttribute('aria-label','Total study time today '+clock(todaySecs));}
+  const todaySaved=totalFor(x=>x.date===today()),__sc=window.__f2sServerCompleted,__srv=(__sc&&__sc.day===today())?serverBase()+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0):0,todaySecs=Math.max(todaySaved+live,__srv,window.__f2sHWGet()),__hwu=window.__f2sHWSet(todaySecs),weekSecs=totalFor(x=>x.date>=monday()&&x.date<=today())+live+serverExtra(),dailyTarget=personalGoal(),pct=Math.min(100,todaySecs/dailyTarget*100);window.__f2sTodayStudyTotal=()=>Math.max(0,totalFor(x=>x.date===today())+current(),serverTodayTotal(),window.__f2sHWGet());window.__f2sSavedStudyTotal=()=>Math.max(0,totalFor(x=>x.date===today()));window.__f2sDailyGoalSeconds=()=>personalGoal();window.__f2sCardInfo=()=>{try{const live=current(),tk=data.tasks.find(t=>t.text===activeTaskText&&t.date===today()&&Number(t.duration)>0)||data.tasks.find(t=>t.text===activeTaskText&&Number(t.duration)>0);return{pomodoro:!!pomodoro,pomoFocus:Number(pomoSettings.focus)||0,taskGoal:tk?Number(tk.duration)*60:0,taskDone:tk?window.__f2ssSavedFor(activeTaskText,totalFor(x=>x.date===today()&&x.subject===activeTaskText))+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):elapsed):0,week:Math.max(0,totalFor(x=>x.date>=monday()&&x.date<=today())+live+serverExtra())}}catch(_){return{}}};window.__f2sReconcileTotal=()=>Math.max(0,totalFor(x=>x.date===today())+elapsed);
+  if(window.__f2sTimerViews){try{window.__f2sTimerViews.paint({pomodoro:!!pomodoro,running:!!running,live:live,total:todaySecs,subject:activeTaskText?(window.__f2ssSavedFor(activeTaskText,totalFor(x=>x.date===today()&&x.subject===activeTaskText))+live):0,subjectName:activeTaskText||''})}catch(_tv){}}else if(!pomodoro){$('f2ssTimer').textContent=clock(todaySecs);$('f2ssTimer').setAttribute('aria-label','Total study time today '+clock(todaySecs));}
   renderStudyCalendar();
   $('f2ssProgress').style.width=pct+'%';$('f2ssProgressLabel').textContent=Math.floor(pct)+'% of '+(dailyTarget/3600)+'-hour daily goal';$('f2ssRemaining').textContent=todaySecs>=dailyTarget?'Daily goal reached':short(dailyTarget-todaySecs)+' remaining';$('f2ssDailyGoalDisplay').textContent='DAILY GOAL · '+goalLabel(dailyTarget)+' HRS';try{const __sb=window.__f2ssBarState&&window.__f2ssBarState(),__bar=$('f2ssProgress');__bar.style.background=__sb?__sb.color:'';if(__sb){__bar.style.width=__sb.pct+'%';$('f2ssProgressLabel').textContent=Math.floor(__sb.pct)+'% of '+__sb.durLabel+' · '+__sb.name;$('f2ssRemaining').textContent=__sb.left>0?__sb.leftLabel+' left':'Sub task goal reached'}}catch(_){}
-  const activeGoalTask=data.tasks.find(t=>t.text===activeTaskText&&t.date===selectedTodoDate&&Number(t.duration)>0)||data.tasks.find(t=>t.text===activeTaskText&&Number(t.duration)>0);const goalBox=$('f2ssTaskGoalProgress');if(activeGoalTask){const goalSeconds=Number(activeGoalTask.duration)*60,doneSeconds=totalFor(x=>x.date===today()&&x.subject===activeTaskText)+ (running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):elapsed),goalPct=Math.min(100,doneSeconds/goalSeconds*100);goalBox.hidden=false;$('f2ssTaskGoalName').textContent=activeTaskText+' · DURATION GOAL';$('f2ssTaskGoalPct').textContent=Math.floor(goalPct)+'%';$('f2ssTaskGoalFill').style.width=goalPct+'%';$('f2ssTaskGoalElapsed').textContent=clock(doneSeconds)+' / '+clock(goalSeconds)}else{goalBox.hidden=true;$('f2ssTaskGoalFill').style.width='0%'}
+  const activeGoalTask=data.tasks.find(t=>t.text===activeTaskText&&t.date===selectedTodoDate&&Number(t.duration)>0)||data.tasks.find(t=>t.text===activeTaskText&&Number(t.duration)>0);const goalBox=$('f2ssTaskGoalProgress');if(activeGoalTask){const goalSeconds=Number(activeGoalTask.duration)*60,doneSeconds=window.__f2ssSavedFor(activeTaskText,totalFor(x=>x.date===today()&&x.subject===activeTaskText))+ (running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):elapsed),goalPct=Math.min(100,doneSeconds/goalSeconds*100);goalBox.hidden=false;$('f2ssTaskGoalName').textContent=activeTaskText+' · DURATION GOAL';$('f2ssTaskGoalPct').textContent=Math.floor(goalPct)+'%';$('f2ssTaskGoalFill').style.width=goalPct+'%';$('f2ssTaskGoalElapsed').textContent=clock(doneSeconds)+' / '+clock(goalSeconds)}else{goalBox.hidden=true;$('f2ssTaskGoalFill').style.width='0%'}
   renderCheckins();
   const sessionOn=running||elapsed>0;$('f2ssStart').style.display=sessionOn?'flex':'none';$('f2ssFinish').style.display=sessionOn?'flex':'none';$('f2ssStart').disabled=false;{const __sb=$('f2ssStart');__sb.setAttribute('data-state',running?'running':'idle');__sb.setAttribute('aria-checked',running?'true':'false');}$('f2ssStart').setAttribute('aria-label',running?'Pause focus':'Resume focus');$('f2ssStart').title=running?'Pause focus':'Resume focus';$('f2ssFinish').disabled=live<1;page.classList.toggle('f2ss-session-on',sessionOn);{const __rn=!!running,__was=!!window.__f2ssWasRun;window.__f2ssWasRun=__rn;page.classList.toggle('f2ss-running',__rn);if(__rn&&!__was){try{const __tb=document.querySelector('.f2ss-tab[data-study-tab="timer"]');if(__tb&&!__tb.classList.contains('active'))__tb.click()}catch(_){}}}
   const visibleTasks=data.tasks.map((t,i)=>({...t,_index:i})).filter(t=>t.date===selectedTodoDate);const taskTimers=$('f2ssTaskTimers');
-  taskTimers.innerHTML=(pomodoro?`<div class="f2ss-task-total"><span>Total time today</span><strong>${clock(todaySecs)}</strong><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" aria-label="Study options" data-total-menu>⋮</button><div class="f2ss-task-menu-pop" data-total-pop><button type="button" data-open-stats>View statistics</button></div></div></div>`:'')+(visibleTasks.length?visibleTasks.map((t)=>{const i=t._index;const taskSaved=totalFor(x=>x.date===today()&&x.subject===t.text),taskLive=activeTaskText===t.text?(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):Math.max(0,elapsed)):0,taskTotal=taskSaved+taskLive,isActive=running&&activeTaskText===t.text;return `<article class="f2ss-task-timer"><button type="button" class="f2ss-btn f2ss-task-avatar" data-start-task="${i}" aria-label="${isActive?'Pause':'Start'} ${escapeHtml(t.text)}" ${t.color?`style="--task-color:${t.color};background:${t.color}!important;border-color:${t.color}!important;color:#07110d!important"`:''} ${t.done?'disabled':''}>${isActive?'Ⅱ':'▶'}</button><div class="f2ss-task-info"><b>${escapeHtml(t.text)}</b></div><strong class="f2ss-task-time">${clock(taskTotal)}</strong><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" data-task-menu="${i}" aria-label="Task options">⋮</button><div class="f2ss-task-menu-pop" data-task-pop="${i}"><button type="button" data-edit-task="${i}">Edit task</button><button type="button" data-remove-task="${i}">Remove task</button><button type="button" data-add-subtask="${i}">Add sub task</button></div></div>${(t.subTasks||[]).length?`<div class="f2ss-task-subtasks">${t.subTasks.map((st,j)=>`<label class="f2ss-task-subtask ${st.done?'done':''}${window.__f2ssSubIp?window.__f2ssSubIp(st):''}" style="${window.__f2ssSubVars?window.__f2ssSubVars(t,st):''}" data-sub-open="${i}:${j}" role="button" tabindex="0"><input type="checkbox" data-subtask-check="${i}:${j}" ${st.done?'checked':''}><span>${escapeHtml(st.text)}</span><em class="f2ss-sub-time">${window.__f2ssSubTime?window.__f2ssSubTime(st):''}</em></label>`).join('')}</div>`:''}</article>`}).join(''):'<div class="f2ss-empty">Add study tasks in To-Do. They will appear here as individual timers.</div>');
+  taskTimers.innerHTML=(pomodoro?`<div class="f2ss-task-total"><span>Total time today</span><strong>${clock(todaySecs)}</strong><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" aria-label="Study options" data-total-menu>⋮</button><div class="f2ss-task-menu-pop" data-total-pop><button type="button" data-open-stats>View statistics</button></div></div></div>`:'')+(visibleTasks.length?visibleTasks.map((t)=>{const i=t._index;const taskSaved0=totalFor(x=>x.date===today()&&x.subject===t.text),taskLive=activeTaskText===t.text?(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):Math.max(0,elapsed)):0,isActive=running&&activeTaskText===t.text,__ts=window.__f2ssTaskSnap(t.text,taskSaved0,taskLive,isActive),taskSaved=__ts.saved,taskTotal=__ts.total;return `<article class="f2ss-task-timer"><button type="button" class="f2ss-btn f2ss-task-avatar" data-start-task="${i}" aria-label="${isActive?'Pause':'Start'} ${escapeHtml(t.text)}" ${t.color?`style="--task-color:${t.color};background:${t.color}!important;border-color:${t.color}!important;color:#07110d!important"`:''} ${t.done?'disabled':''}>${isActive?'Ⅱ':'▶'}</button><div class="f2ss-task-info"><b>${escapeHtml(t.text)}</b></div><strong class="f2ss-task-time">${clock(taskTotal)}</strong><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" data-task-menu="${i}" aria-label="Task options">⋮</button><div class="f2ss-task-menu-pop" data-task-pop="${i}"><button type="button" data-edit-task="${i}">Edit task</button><button type="button" data-remove-task="${i}">Remove task</button><button type="button" data-add-subtask="${i}">Add sub task</button></div></div>${(t.subTasks||[]).length?`<div class="f2ss-task-subtasks">${t.subTasks.map((st,j)=>`<label class="f2ss-task-subtask ${st.done?'done':''}${window.__f2ssSubIp?window.__f2ssSubIp(st):''}" style="${window.__f2ssSubVars?window.__f2ssSubVars(t,st):''}" data-sub-open="${i}:${j}" role="button" tabindex="0"><input type="checkbox" data-subtask-check="${i}:${j}" ${st.done?'checked':''}><span>${escapeHtml(st.text)}</span><em class="f2ss-sub-time">${window.__f2ssSubTime?window.__f2ssSubTime(st):''}</em></label>`).join('')}</div>`:''}</article>`}).join(''):'<div class="f2ss-empty">Add study tasks in To-Do. They will appear here as individual timers.</div>');
   $('f2ssTasks').innerHTML=visibleTasks.length?visibleTasks.map((t)=>{const i=t._index;return `<div class="f2ss-todo-item ${t.done?'done':''} ${t.repeatForeverDaily?'f2ss-timer-origin-todo':''}"><div class="f2ss-todo-main">${t.repeatForeverDaily?'':`<input type="checkbox" data-task="${i}" ${t.done?'checked':''}`}<span class="f2ss-todo-start ${t.repeatForeverDaily?'f2ss-timer-task-label':''}" ${t.repeatForeverDaily?`style="--timer-task-color:${t.color||'#7fcac0'}"`:''} data-todo-start="${i}" role="button" tabindex="0" title="Tap to start study timer">${escapeHtml(t.text)}</span><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" data-todo-menu="${i}" aria-label="Task options">⋮</button><div class="f2ss-task-menu-pop" data-todo-pop="${i}"><button type="button" data-todo-edit="${i}">Edit task</button><button type="button" data-todo-remove="${i}">Remove task</button><button type="button" data-todo-add-sub="${i}">Add sub task</button></div></div></div>${Number(t.duration)>0?(()=>{const goal=Number(t.duration)*60;const spent=totalFor(x=>x.date===t.date&&x.subject===t.text)+(running&&activeTaskText===t.text?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0);const percent=Math.min(100,Math.floor(spent/goal*100));return `<div class="f2ss-todo-duration"><div class="f2ss-todo-duration-head"><span>◴ ${Number(t.duration)} min goal</span><b>${percent}%</b></div><div class="f2ss-todo-duration-track"><i style="width:${percent}%"></i></div></div>`})():''}${taskMeta(t)}${(t.subTasks||[]).length?`<div class="f2ss-todo-subtasks">${t.subTasks.map((st,j)=>`<div class="f2ss-todo-subrow ${st.done?'done':''}${window.__f2ssSubIp?window.__f2ssSubIp(st):''}" style="${window.__f2ssSubVars?window.__f2ssSubVars(t,st):''}" data-sub-open="${i}:${j}" role="button" tabindex="0"><label><input type="checkbox" data-todo-subcheck="${i}:${j}" ${st.done?'checked':''}><span>${escapeHtml(st.text)}</span></label><em class="f2ss-sub-time">${window.__f2ssSubTime?window.__f2ssSubTime(st):''}</em><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" data-todo-submenu="${i}:${j}" aria-label="Subtask options">⋮</button><div class="f2ss-task-menu-pop" data-todo-subpop="${i}:${j}"><button type="button" data-todo-subedit="${i}:${j}">Edit sub task</button><button type="button" data-todo-subremove="${i}:${j}">Remove sub task</button></div></div>${window.__f2ssSubBar?window.__f2ssSubBar(st):''}</div>`).join('')}</div>`:''}</div>`}).join(''):'<div class="f2ss-empty">No tasks for this date. Add a task to get started.</div>';
   const chosen=selectedDateObj(),weekStart=new Date(chosen);weekStart.setDate(chosen.getDate()-((chosen.getDay()+1)%7));
   {const __mEl=$('f2ssTodoMonth');if(__mEl.__k!==selectedTodoDate){__mEl.textContent=chosen.toLocaleDateString([], {month:'long',year:'numeric'});__mEl.__k=selectedTodoDate}}
@@ -30313,9 +30363,12 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  setInterval(()=>{if(ssEl.classList.contains('open')&&ssq('#f2ssSsRename').hidden)ssLiveUpdate()},500);
  /* F2S: persist the main timer so a locked screen / discarded tab / reload never loses or restarts it. */
  (function(){const K='f2s_main_timer_v2',MAX=6*3600*1000;
-  const save2=()=>{try{localStorage.setItem(K,JSON.stringify({day:today(),running,startedAt,elapsed,seen:Date.now(),stopAt:Number(window.__f2sLastStopAt)||0,segs:pausedSegs,task:activeTaskText,color:activeTaskColor,pend:Number(window.__f2sPendingStopSec)||0}))}catch(_){}};
+  const BK2='__f2s_timer_bak_v1';const save2=()=>{try{localStorage.setItem(K,JSON.stringify({day:today(),running,startedAt,elapsed,seen:Date.now(),stopAt:Number(window.__f2sLastStopAt)||0,segs:pausedSegs,task:activeTaskText,color:activeTaskColor,pend:Number(window.__f2sPendingStopSec)||0}))}catch(_){}
+  /* OFFLINE FIX 4: independent backup of the paused (not yet finished) task time, so it survives reload / offline switch */
+  try{localStorage.setItem(BK2,JSON.stringify({day:today(),running:!!running,startedAt,elapsed,seen:Date.now(),segs:(pausedSegs||[]).slice(-200),task:activeTaskText,color:activeTaskColor}))}catch(_){}};
   window.__f2sPersistMainTimer=save2;
-  try{const st=JSON.parse(localStorage.getItem(K)||'null');
+  try{let st=JSON.parse(localStorage.getItem(K)||'null');
+   try{const _b=JSON.parse(localStorage.getItem(BK2)||'null');if(_b&&_b.day===today()&&!_b.running&&Number(_b.elapsed)>0&&_b.task&&(!st||st.running===false||!st.running)&&(!st||st.day!==today()||(Number(st.elapsed)||0)<Number(_b.elapsed)))st=Object.assign({},st||{},_b)}catch(_){}
    if(st&&Number(st.stopAt)>0)window.__f2sLastStopAt=Math.max(Number(window.__f2sLastStopAt)||0,Number(st.stopAt)||0);
    const fresh=st&&st.running&&Number(st.startedAt)>0&&Number(st.startedAt)<=Date.now()&&(Date.now()-Number(st.seen||0))<=MAX;
    /* a timer still running past midnight must survive a reload; a paused leftover from another day is dropped */
@@ -35178,6 +35231,15 @@ async function egDeleteGroup(id,ownerId){
  };
  const persistSrv=()=>{try{const sc=window.__f2sServerCompleted;if(sc&&sc.day===dayKey())localStorage.setItem(SRV_K,JSON.stringify({day:sc.day,sec:sc.sec,at:sc.at}))}catch(_){}};
  try{const j=JSON.parse(localStorage.getItem(SRV_K)||'null');if(j&&j.day===dayKey()&&Number.isFinite(Number(j.sec))&&!window.__f2sServerCompleted)window.__f2sServerCompleted={sec:Math.max(0,Number(j.sec)||0),day:j.day,at:(j.at==null||!Number.isFinite(Number(j.at)))?undefined:Number(j.at)}}catch(_){}
+ /* OFFLINE FIX: the cached server total was restored silently, so the screen kept showing 00:00:00 until a server call succeeded (never, offline). Tell the UI to repaint. */
+ [0,300,1200,3000].forEach(ms=>setTimeout(()=>{try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}},ms));
+ /* OFFLINE FIX 2: if this device's own saved study today is LESS than what the cached server snapshot says it had counted (local data lost / reset),
+    offline study never exceeded the old snapshot, so the total fell back to the old time after pausing. Re-baseline so new offline study adds on top. */
+ setTimeout(()=>{try{const sc=window.__f2sServerCompleted;if(!sc||sc.day!==dayKey()||sc.at==null||!Number.isFinite(Number(sc.at)))return;
+  const off=!!(window.f2sNet&&window.f2sNet.offline)||!navigator.onLine;if(!off)return;
+  const loc=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?window.__f2sReconcileTotal():(window.__f2sSavedStudyTotal&&window.__f2sSavedStudyTotal()))||0)); /* saved sessions + paused elapsed, same basis as sc.at (no double count) */
+  if(Number(sc.at)>loc){sc.at=loc;persistSrv();try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}}
+ }catch(_){}},900);
  const legacyTotal=window.__f2sTodayStudyTotal;
  window.__f2sLegacyTodayStudyTotal=()=>Math.max(0,Number(legacyTotal?.())||0);
  const fmt=n=>{n=Math.max(0,Math.floor(Number(n)||0));return String(Math.floor(n/3600)).padStart(2,'0')+':'+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')};
@@ -35185,7 +35247,7 @@ async function egDeleteGroup(id,ownerId){
   /* A token that expired while offline is refreshed once and the call repeated. */
   async function call(action){const r=await callOnce(action);if(r===null&&authFail){authFail=false;try{await sb.auth.refreshSession()}catch(_){}return await callOnce(action)}return r}
   async function callOnce(action){
-  if(window.f2sNet&&window.f2sNet.offline){if(action==='start'||action==='stop')retryAction=action;return null;}
+  if(window.f2sNet&&window.f2sNet.offline){if(action==='start'||action==='stop')retryAction=action;try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}return null;}
   if(busy){queuedAction=action;return null;}busy=true;
   const atBefore=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
   const prevSc=window.__f2sServerCompleted;
@@ -35206,6 +35268,9 @@ async function egDeleteGroup(id,ownerId){
   if(!ready)return;
   const lp=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
   if(lp>serverSeconds+1)await call('import');
+  /* OFFLINE FIX 7: server must never stay below what this device shows (paused + online only) */
+  try{const hw=Math.floor(Number(window.__f2sHWGet?.())||0),mt=window.__f2sMainTimerState?.();
+   if(hw>serverSeconds+1&&!(mt&&mt.running)&&!(window.f2sNet&&window.f2sNet.offline)&&navigator.onLine)await window.__f2sServerSetToday(hw)}catch(_){}
  }
  async function poll(){
   if(window.f2sNet&&window.f2sNet.offline)return;const mt=window.__f2sMainTimerState?.();if(!mt)return;
@@ -35232,6 +35297,7 @@ async function egDeleteGroup(id,ownerId){
  }
  window.__f2sServerSetToday=async function(sec){
   const want=Math.max(0,Math.floor(Number(sec)||0));
+  try{window.__f2sHWSet&&window.__f2sHWSet(want,true)}catch(_){}
   if(window.f2sNet&&window.f2sNet.offline){/* offline: show + keep the edit on this device, send it when back online */
    window.__f2sServerCompleted={sec:want,day:dayKey(),at:want};persistSrv();try{localStorage.setItem(SETP_K,'1')}catch(_){}
    try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}
@@ -35281,7 +35347,19 @@ async function egDeleteGroup(id,ownerId){
     return serverSeconds+1>=lp&&!retryAction;
    }catch(e){return false}
   };
+  /* OFFLINE FIX 6: after going back online the server must hold at least the total this device was showing offline (never lowers it). */
+  window.__f2sEnsureServerTotal=async function(want){
+   try{
+    want=Math.max(0,Math.floor(Number(want)||0));if(!want)return true;
+    if(window.f2sNet&&window.f2sNet.offline)return false;
+    await idle();const row=await call('read');if(!row)return false;
+    if(serverSeconds+1<want){await window.__f2sServerSetToday(want);await idle();await call('read')}
+    return true;
+   }catch(e){return false}
+  };
   window.__f2sServerResetToday=async function(){
+  try{window.__f2ssSnapReset&&window.__f2ssSnapReset()}catch(_){}
+  try{window.__f2sHWSet&&window.__f2sHWSet(0,true)}catch(_){}
   for(let i=0;i<30&&busy;i++)await new Promise(r=>setTimeout(r,150));
   const row=await call('reset');
   if(row){const mt=window.__f2sMainTimerState?.();if(mt?.running)await call('start');}
@@ -35573,6 +35651,41 @@ body:has(#f2sProfileSheet.open) #f2sHomeEdgeHandle,body:has(#f2sProfileSheet.ope
  function guardGroups(){if(location.hash!=='#/groups'&&typeof window.__f2sLeaveGroups==='function')window.__f2sLeaveGroups()}
  window.addEventListener('popstate',guardGroups);
  window.addEventListener('hashchange',guardGroups);
+})();
+</script>
+<script id="f2s-study-route-guard-v1">
+/* Study stays Study: while the person is on the Study page (signed in), nothing but their own tap / back button may send them to Home.
+   Blocks automatic Home redirects (script-fired popstate, replaceState/pushState to #/home) and re-opens Study if the tab says Study but Home is showing. */
+(function(){
+ if(window.__f2sStudyGuardV1)return;window.__f2sStudyGuardV1=true;
+ var last=0,B=function(){return document.body};
+ ['pointerdown','touchstart','keydown','click'].forEach(function(t){window.addEventListener(t,function(){last=Date.now()},true)});
+ function studyOpen(){try{return B()&&B().classList.contains('f2s-study-system-open')}catch(e){return false}}
+ function armed(){try{return performance.now()>8000&&window.__f2sAuth&&window.__f2sAuth.loggedIn&&Date.now()-last>1500&&Date.now()>(window.__f2sGuardOff||0)}catch(e){return false}}
+ function isHome(u){u=String(u==null?'':u);var i=u.indexOf('#');if(i<0)return false;var h=u.slice(i);return h==='#/'||h==='#'||/^#\/home(?:[\/?&]|$)/.test(h)}
+ ['pushState','replaceState'].forEach(function(m){
+  var o=history[m];if(typeof o!=='function')return;
+  history[m]=function(st,t,u){
+   try{if(studyOpen()&&armed()&&isHome(u)){return}}catch(e){}
+   return o.apply(this,arguments);
+  };
+ });
+ window.addEventListener('popstate',function(e){
+  try{
+   if(e.isTrusted)return;
+   var st=e.state||history.state||{};
+   if(studyOpen()&&armed()&&(st.f2sPage==='home'||isHome(location.href))){e.stopImmediatePropagation()}
+  }catch(x){}
+ },true);
+ /* self-heal: tab says Study (hash #/study) but the Study page is not showing */
+ setInterval(function(){
+  try{
+   if(!armed()||studyOpen())return;
+   if(location.hash!=='#/study')return;
+   var n=document.getElementById('f2sGlobalNav');if(!n)return;
+   var b=n.querySelector('button[data-dest="study"]');if(b)b.click();
+  }catch(e){}
+ },1500);
 })();
 </script>
 <style id="f2s-group-day-swipe">
@@ -38370,6 +38483,7 @@ new MutationObserver(sched).observe(document.documentElement,{childList:true,sub
  window.addEventListener('popstate',function(){if(window.__f2sStudyFallback)setTimeout(run,0)});
 })();
 </script>
+
 </body>
 
 <style id="f2ss-time-picker-overflow-fix-v4">
