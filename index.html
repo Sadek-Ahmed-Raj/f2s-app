@@ -29557,11 +29557,13 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   _prevTK=new Set(data.tasks.map(tkey));
  }catch(e){console.warn('[F2S] repeat tasks normalize failed',e)}};
  const save=()=>{try{
+  const __ur=new Set();{const __c0=new Set((data.tasks||[]).map(tkey));_prevTK.forEach(k=>{if(!__c0.has(k))__ur.add(k)})}
   normalizeForeverTasks();
   clearTimeout(_metaT);_metaT=setTimeout(reportStudyMeta,1500);
-  try{const ext=JSON.parse(localStorage.getItem(KEY)||'null');if(ext&&Array.isArray(ext.tasks)){const tmE=__union(__tomb(ext),__tomb(data));const idx=new Map((data.tasks||[]).map(t=>[tkey(t),t]));ext.tasks.forEach(t=>{if(!t)return;const k=tkey(t),m=idx.get(k);if(!m){if(!_prevTK.has(k)&&(!(k in tmE)||(+t._u||0)>tmE[k])){data.tasks.push(t);idx.set(k,t);__sig.set(k,__sg(t))}}else if((+t._u||0)>(+m._u||0)){Object.keys(m).forEach(x=>delete m[x]);Object.assign(m,t);__sig.set(k,__sg(m))}})}}catch(_){}
+  try{const ext=JSON.parse(localStorage.getItem(KEY)||'null');if(ext&&Array.isArray(ext.tasks)){const tmE=__union(__tomb(ext),__tomb(data));const idx=new Map((data.tasks||[]).map(t=>[tkey(t),t]));ext.tasks.forEach(t=>{if(!t)return;const k=tkey(t),m=idx.get(k);if(!m){if(!_prevTK.has(k)&&!__ur.has(k)&&(!(k in tmE)||(+t._u||0)>tmE[k])){data.tasks.push(t);idx.set(k,t);__sig.set(k,__sg(t))}}else if((+t._u||0)>(+m._u||0)){Object.keys(m).forEach(x=>delete m[x]);Object.assign(m,t);__sig.set(k,__sg(m))}})}}catch(_){}
   const cur=new Set((data.tasks||[]).map(tkey));
   const __tm=__tomb(data),__now=Date.now();
+  __ur.forEach(k=>{if(!cur.has(k))__tm[k]=__now});
   _prevTK.forEach(k=>{if(!cur.has(k))__tm[k]=__now});
   cur.forEach(k=>{delete __tm[k]});
   __setTomb(__tm);_prevTK=cur;
@@ -38672,6 +38674,11 @@ html.f2s-offline{--f2s-tn-h:0px}
 html.f2s-offline body{padding-top:0!important}
 html.f2s-offline #f2sNetBar{bottom:calc(env(safe-area-inset-bottom,0px) + 14px)}
 @media(min-width:1000px){html.f2s-offline #f2sNetBar{bottom:22px}}
+/* Offline: no live room, so keep the tabs, the task list and the add button visible while the timer runs. */
+html.f2s-offline #f2sStudySystemPage.f2ss-running .f2ss-tabs{display:grid!important}
+html.f2s-offline #f2sStudySystemPage.f2ss-running .f2ss-tab-panel.active{display:block!important}
+html.f2s-offline #f2sStudySystemPage.f2ss-running .f2ss-note{display:block!important}
+html.f2s-offline body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:flex!important}
 </style>
 <div id="f2sHomeDrawerShade" aria-hidden="true"></div>
 <aside id="f2sHomeDrawer" aria-label="Home sidebar" aria-hidden="true">
