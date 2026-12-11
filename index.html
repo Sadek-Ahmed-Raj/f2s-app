@@ -45,6 +45,13 @@
  function union(a,b){var m={};[a,b].forEach(function(x){Object.keys(x).forEach(function(k){m[k]=(k in m)?Math.max(m[k],x[k]):x[k]})});return m}
  function alive(t,m){var k=tk(t);return !(k in m)||(Number(t&&t._u)||0)>m[k]}
  function sk(x){return (x&&x.at)?'at:'+x.at:JSON.stringify(x)}
+ /* daily repeating tasks: keep one template (latest copy) per group */
+ function dayNow(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+ function dailyOf(tasks,prev,tm){
+  var g={};(tasks||[]).forEach(function(t){if(t&&t.repeatForeverDaily&&t.repeatGroup){var p=g[t.repeatGroup];if(!p||String(t.date)>String(p.date))g[t.repeatGroup]=t}});
+  (prev||[]).forEach(function(t){if(t&&!g[t.repeatGroup]&&alive(t,tm))g[t.repeatGroup]=t});
+  return Object.keys(g).map(function(k){return g[k]});
+ }
  /* merge snapshot v into cur; returns number of tasks restored (+ wiped logs restored) */
  function restore(cur,v){
   if(!v||typeof v!=='object'||(v.owner&&v.owner!==owner()))return 0;
@@ -52,6 +59,12 @@
   if(!Array.isArray(cur.tasks))cur.tasks=[];
   var have={};cur.tasks.forEach(function(t){have[tk(t)]=1});
   (v.tasks||[]).forEach(function(t){if(t&&!t.repeatForeverDaily&&!have[tk(t)]&&alive(t,tm)){cur.tasks.push(t);have[tk(t)]=1;n++}});
+  var groups={};cur.tasks.forEach(function(t){if(t&&t.repeatGroup)groups[t.repeatGroup]=1});
+  (v.daily||[]).forEach(function(t){
+   if(!t||groups[t.repeatGroup]||!alive(t,tm))return;
+   var c=JSON.parse(JSON.stringify(t));c.date=dayNow();c.done=false;(c.subTasks||[]).forEach(function(x){if(x)x.done=false});
+   if(alive(c,tm)){cur.tasks.push(c);n++}
+  });
   ['sessions','breaks','prayers'].forEach(function(f){
    if(!Array.isArray(v[f])||!v[f].length)return;
    if(Array.isArray(cur[f])&&cur[f].length)return; /* only when the log was fully wiped */
@@ -70,13 +83,16 @@
   var tm=union(tomb(prev&&prev.owner===own?prev:{}),tomb(o));
   var tasks=(o.tasks||[]).slice(),have={};tasks.forEach(function(t){have[tk(t)]=1});
   if(prev&&Array.isArray(prev.tasks)&&(!prev.owner||prev.owner===own))prev.tasks.forEach(function(t){if(t&&!t.repeatForeverDaily&&!have[tk(t)]&&alive(t,tm)){tasks.push(t);have[tk(t)]=1}});
-  var snap={owner:own,t:Date.now(),tasks:tasks,deletedTasks:o.deletedTasks||[],deletedTasksAt:o.deletedTasksAt||{},deletedSessions:o.deletedSessions||[],deletedBreaks:o.deletedBreaks||[],deletedPrayers:o.deletedPrayers||[]};
+  var daily=dailyOf(o.tasks,prev.owner===own||!prev.owner?prev.daily:[],tm);
+  var snap={daily:daily,owner:own,t:Date.now(),tasks:tasks,deletedTasks:o.deletedTasks||[],deletedTasksAt:o.deletedTasksAt||{},deletedSessions:o.deletedSessions||[],deletedBreaks:o.deletedBreaks||[],deletedPrayers:o.deletedPrayers||[]};
   try{rawSet.call(LS,VK,JSON.stringify(snap))}catch(e){}
   var full={owner:own,t:Date.now()};Object.keys(o).forEach(function(k){full[k]=o[k]});
-  full.tasks=tasks;pend=full;clearTimeout(pt);pt=setTimeout(flushIdb,400);
+  full.tasks=tasks;full.daily=daily;pend=full;clearTimeout(pt);pt=setTimeout(flushIdb,400);
  }
  /* 1) synchronous restore before the app reads its data */
  try{var cur0=J(LS.getItem(KEY)),v0=J(LS.getItem(VK));if(v0){var base=(cur0&&typeof cur0==='object')?cur0:{};if(restore(base,v0))rawSet.call(LS,KEY,JSON.stringify(base))}}catch(e){}
+ /* back up what is already saved, without waiting for the next edit */
+ try{var s0=LS.getItem(KEY);if(s0)mirror(s0)}catch(e){}
  /* 2) mirror every write of the study data (before the write, so it survives a full-storage failure) */
  Storage.prototype.setItem=function(k,val){
   if(this===LS&&k===KEY){try{mirror(val)}catch(e){}}
