@@ -39933,7 +39933,12 @@ html body #f2sEducationGroups{padding-bottom:56px!important}
  +'button svg{width:12px;height:12px;display:block;pointer-events:none}'
  +'#b{background:linear-gradient(145deg,#244a31,#14291b);border-color:#477454;color:#e0f0e3}#b:hover{background:linear-gradient(145deg,#2c5a3b,#183222)}'
  +'#b svg{fill:currentColor}.s svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}'
- +'.ip{display:none}.run .ip{display:block}.run .ic{display:none}';
+ +'.ip{display:none}.run .ip{display:block}.run .ic{display:none}'
+ +'.ex{display:none}.mini .ex{display:block}.mini .mn{display:none}'
+ +'.mini.w{flex-direction:row;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px}'
+ +'.mini .top,.mini #c,.mini #br,.mini #x,.mini #z,.mini.w>div:nth-child(3){display:none!important}'
+ +'.mini .mid{flex:1;align-items:flex-start;justify-content:center}.mini #t{font-size:24px}'
+ +'.mini .ctl{margin:0;gap:6px}.mini.run .mid:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:#5ee6a8}';
  var PLAY='<svg class="ic" viewBox="0 0 24 24"><path d="M8 5.6v12.8a1 1 0 0 0 1.52.85l10.2-6.4a1 1 0 0 0 0-1.7L9.52 4.75A1 1 0 0 0 8 5.6Z"/></svg>';
  var PAUSE='<svg class="ip" viewBox="0 0 24 24"><rect x="6.2" y="5" width="4.2" height="14" rx="1.4"/><rect x="13.6" y="5" width="4.2" height="14" rx="1.4"/></svg>';
  var HTML='<div class="w" id="w"><div class="top"><span class="k">Fajr to Success</span><span class="st"><i class="dot"></i><span id="s">Ready</span></span></div>'
@@ -39942,6 +39947,7 @@ html body #f2sEducationGroups{padding-bottom:56px!important}
  +'<div class="pw" id="pw"><div class="bar"><i id="pf"></i></div><div class="pr"><span class="pn" id="pn"></span><span class="pl" id="pl"></span></div></div></div>'
  +'<div class="ctl"><button class="s" id="x" type="button" title="Back to F2S" aria-label="Back to F2S"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8 8M10 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg></button>'
  +'<button id="b" type="button" aria-label="Start or pause">'+PLAY+PAUSE+'</button>'
+ +'<button class="s" id="m" type="button" title="Minimize" aria-label="Minimize"><svg class="mn" viewBox="0 0 24 24"><path d="M5 12h14"/></svg><svg class="ex" viewBox="0 0 24 24"><path d="M5 9V5h4M19 9V5h-4M5 15v4h4M19 15v4h-4"/></svg></button>'
  +'<button class="s" id="z" type="button" title="Close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>';
 
  function prayer(){
@@ -39997,6 +40003,9 @@ html body #f2sEducationGroups{padding-bottom:56px!important}
   d.getElementById('b').addEventListener('click',toggle);
   d.getElementById('x').addEventListener('click',function(){try{window.focus()}catch(e){}pipWin&&pipWin.close()});
   d.getElementById('z').addEventListener('click',function(){pipWin&&pipWin.close()});
+  function setMini(on){var w=d.getElementById('w');w.classList.toggle('mini',on);var m=d.getElementById('m');m.title=on?'Expand':'Minimize';m.setAttribute('aria-label',m.title);try{localStorage.setItem('f2s_pip_mini',on?'1':'')}catch(e){}try{pipWin.resizeTo(on?210:270,on?64:178)}catch(e){}}
+  d.getElementById('m').addEventListener('click',function(){setMini(!d.getElementById('w').classList.contains('mini'))});
+  try{if(localStorage.getItem('f2s_pip_mini')==='1')setMini(true)}catch(e){}
   d.addEventListener('keydown',function(e){if(e.code==='Space'){e.preventDefault();toggle()}});
   pipWin.addEventListener('pagehide',stop);
   var t=$('f2ssTimer');
