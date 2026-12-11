@@ -40,14 +40,20 @@
  var rawSet=Storage.prototype.setItem;
  function tk(t){return [t&&t.text,t&&t.date,(t&&t.repeatGroup)||''].join('|')}
  function J(s){try{return JSON.parse(s)}catch(e){return null}}
- function owner(){try{return LS.getItem(OWN)||''}catch(e){return ''}}
+ function norm(x){return String(x||'').replace(/^"+|"+$/g,'')}
+ function owner(){try{return norm(LS.getItem(OWN))}catch(e){return ''}}
+ window.__f2sOwnerMismatch=function(){try{var a=window.__f2sAuthUserId,o=owner();return !!(a&&o&&String(a)!==o)}catch(e){return false}};
+ /* OWNER HEAL: an old sync bug stored the owner id with quotes ("uid"), which looked like an account switch and wiped local tasks offline */
+ try{var _o0=LS.getItem(OWN);if(_o0&&_o0.charAt(0)==='"')rawSet.call(LS,OWN,norm(_o0))}catch(e){}
  function tomb(o){var m={};((o&&o.deletedTasks)||[]).forEach(function(k){m[k]=0});var a=(o&&o.deletedTasksAt)||{};Object.keys(a).forEach(function(k){m[k]=Math.max(m[k]||0,Number(a[k])||0)});return m}
  function union(a,b){var m={};[a,b].forEach(function(x){Object.keys(x).forEach(function(k){m[k]=(k in m)?Math.max(m[k],x[k]):x[k]})});return m}
  function alive(t,m){var k=tk(t);return !(k in m)||(Number(t&&t._u)||0)>m[k]}
  function sk(x){return (x&&x.at)?'at:'+x.at:JSON.stringify(x)}
+ /* OWNER FIX: a backup is only usable by the account that wrote it (legacy backups with no owner are ignored once an owner is known) */
+ function mine(b){return !!b&&(norm(b.owner)===owner())}
  /* merge snapshot v into cur; returns number of tasks restored (+ wiped logs restored) */
  function restore(cur,v){
-  if(!v||typeof v!=='object'||(v.owner&&v.owner!==owner()))return 0;
+  if(!v||typeof v!=='object'||(norm(v.owner)!==owner()))return 0;
   var n=0,tm=union(tomb(v),tomb(cur));
   if(!Array.isArray(cur.tasks))cur.tasks=[];
   var have={};cur.tasks.forEach(function(t){have[tk(t)]=1});
@@ -67,15 +73,15 @@
  function mirror(val){
   var o=J(val);if(!o||typeof o!=='object')return;
   var prev=J(LS.getItem(VK))||{},own=owner();
-  var tm=union(tomb(prev&&prev.owner===own?prev:{}),tomb(o));
+  var tm=union(tomb(prev&&norm(prev.owner)===own?prev:{}),tomb(o));
   var tasks=(o.tasks||[]).slice(),have={};tasks.forEach(function(t){have[tk(t)]=1});
-  if(prev&&Array.isArray(prev.tasks)&&(!prev.owner||prev.owner===own))prev.tasks.forEach(function(t){if(t&&!t.repeatForeverDaily&&!have[tk(t)]&&alive(t,tm)){tasks.push(t);have[tk(t)]=1}});
+  if(prev&&Array.isArray(prev.tasks)&&(!prev.owner||norm(prev.owner)===own))prev.tasks.forEach(function(t){if(t&&!t.repeatForeverDaily&&!have[tk(t)]&&alive(t,tm)){tasks.push(t);have[tk(t)]=1}});
   var snap={owner:own,t:Date.now(),tasks:tasks,deletedTasks:o.deletedTasks||[],deletedTasksAt:o.deletedTasksAt||{},deletedSessions:o.deletedSessions||[],deletedBreaks:o.deletedBreaks||[],deletedPrayers:o.deletedPrayers||[]};
   try{rawSet.call(LS,VK,JSON.stringify(snap))}catch(e){}
   /* OFFLINE FIX: independent tasks backup (no owner check; key does not start with f2s_ so account-switch wipe + cloud sync never touch it) */
-  try{if((o.tasks||[]).length)rawSet.call(LS,'__f2s_tasks_bak_v2',JSON.stringify({t:Date.now(),tasks:o.tasks,deletedTasks:o.deletedTasks||[],deletedTasksAt:o.deletedTasksAt||{}}))}catch(e){}
+  try{if((o.tasks||[]).length)rawSet.call(LS,'__f2s_tasks_bak_v2',JSON.stringify({owner:own,t:Date.now(),tasks:o.tasks,deletedTasks:o.deletedTasks||[],deletedTasksAt:o.deletedTasksAt||{}}))}catch(e){}
   /* OFFLINE FIX 5: independent sessions backup (non-cloud key: survives account-switch wipe / cloud overwrite) so per-task time never resets offline */
-  try{var ss=Array.isArray(o.sessions)?o.sessions.slice(-400):[];if(ss.length)rawSet.call(LS,'__f2s_sessions_bak_v1',JSON.stringify({t:Date.now(),sessions:ss,deletedSessions:(o.deletedSessions||[]).slice(-2000)}))}catch(e){}
+  try{var ss=Array.isArray(o.sessions)?o.sessions.slice(-400):[];if(ss.length)rawSet.call(LS,'__f2s_sessions_bak_v1',JSON.stringify({owner:own,t:Date.now(),sessions:ss,deletedSessions:(o.deletedSessions||[]).slice(-2000)}))}catch(e){}
   var full={owner:own,t:Date.now()};Object.keys(o).forEach(function(k){full[k]=o[k]});
   full.tasks=tasks;pend=full;clearTimeout(pt);pt=setTimeout(flushIdb,400);
  }
@@ -83,13 +89,13 @@
  try{var cur0=J(LS.getItem(KEY)),v0=J(LS.getItem(VK));if(v0){var base=(cur0&&typeof cur0==='object')?cur0:{};if(restore(base,v0))rawSet.call(LS,KEY,JSON.stringify(base))}}catch(e){}
  /* 1b) OFFLINE FIX: study data has no tasks but the independent backup does -> bring them back (deleted ones stay deleted) */
  try{var c1=J(LS.getItem(KEY))||{},b1=J(LS.getItem('__f2s_tasks_bak_v2'));
-  if(b1&&Array.isArray(b1.tasks)&&b1.tasks.length&&!(Array.isArray(c1.tasks)&&c1.tasks.length)){
+  if(mine(b1)&&Array.isArray(b1.tasks)&&b1.tasks.length&&!(Array.isArray(c1.tasks)&&c1.tasks.length)){
    var tm1=union(tomb(b1),tomb(c1)),rest=b1.tasks.filter(function(t){return t&&alive(t,tm1)});
    if(rest.length){c1.tasks=rest;rawSet.call(LS,KEY,JSON.stringify(c1))}}
  }catch(e){}
  /* 1c) OFFLINE FIX 5: bring back saved sessions that are missing from the study data (deleted ones stay deleted) */
  try{var c2=J(LS.getItem(KEY))||{},b2=J(LS.getItem('__f2s_sessions_bak_v1'));
-  if(b2&&Array.isArray(b2.sessions)&&b2.sessions.length){
+  if(mine(b2)&&Array.isArray(b2.sessions)&&b2.sessions.length){
    var dd={};[(c2.deletedSessions||[]),(b2.deletedSessions||[])].forEach(function(a){a.forEach(function(x){dd[String(x)]=1})});
    var cs=Array.isArray(c2.sessions)?c2.sessions:[],have2={};cs.forEach(function(x){have2[sk(x)]=1});
    var add=b2.sessions.filter(function(x){return x&&!have2[sk(x)]&&!(x.at&&dd[String(x.at)])});
@@ -100,6 +106,9 @@
   if(this===LS&&k===KEY){try{mirror(val)}catch(e){}}
   return rawSet.apply(this,arguments);
  };
+ var rawRemove=Storage.prototype.removeItem;
+ /* OWNER FIX: called on account switch - drops every local safety copy of the previous account */
+ window.__f2sVaultWipe=function(){pend=null;clearTimeout(pt);['__f2s_vault_v1','__f2s_tasks_bak_v2','__f2s_sessions_bak_v1','__f2s_timer_bak_v1','__hw_total_v1','f2s_srv_today_rpc_cache','f2s_srv_set_pending_rpc_cache'].forEach(function(k){try{rawRemove.call(LS,k)}catch(e){}});try{indexedDB.deleteDatabase(DBN)}catch(e){}};
  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'){clearTimeout(pt);flushIdb()}});
  window.addEventListener('pagehide',function(){clearTimeout(pt);flushIdb()});
  /* 3) async restore from IndexedDB (in case localStorage itself was cleared by the browser/WebView) */
@@ -16440,7 +16449,7 @@ May Allah make this journey beneficial for both of us. Please remember me in you
     statusEl.append(strong, small);
   };
   const CLOUD_KEYS = /^f2s_/i;
-  const NEVER_SYNC = /(?:net_mode|rpc_cache|public_views|analytics|visitor|session|apk_download|spa_history|authoritative|visit_started|pwa_install|nav_install|install_device|pending_sync)/i;
+  const NEVER_SYNC = /(?:cloud_owner|net_mode|rpc_cache|public_views|analytics|visitor|session|apk_download|spa_history|authoritative|visit_started|pwa_install|nav_install|install_device|pending_sync)/i;
   let client = null, userId = null, syncing = false, restoring = false, timer = null, ready = false;
   const dirty = new Set();
   window.__f2sSafeSet=function(key,value){
@@ -16523,13 +16532,24 @@ May Allah make this journey beneficial for both of us. Please remember me in you
        browser, wipe the previous account's local progress first (otherwise it gets merged/uploaded into the new account). */
     try{
       const OWNER_KEY='f2s_cloud_owner_v1';
-      const prevOwner=localStorage.getItem(OWNER_KEY);
-      if(prevOwner && prevOwner!==nextUser && (!navigator.onLine || (window.f2sNet && window.f2sNet.offline))){ say('local','Saved on this device','Changes sync automatically when you are back online.'); return; }
+      const prevOwner=String(localStorage.getItem(OWNER_KEY)||'').replace(/^"+|"+$/g,'');
       if(prevOwner && prevOwner!==nextUser){
-        const wipe=[];
-        for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(isCloudKey(k))wipe.push(k)}
-        wipe.forEach(k=>originalRemove.call(localStorage,k)); /* unhooked: must NOT sync deletes to cloud */
+        /* ACCOUNT SWITCH (works online AND offline): this device's local data belongs to prevOwner.
+           1) freeze every f2s_ write so the old account's in-memory engines cannot write it back,
+           2) stash the old account's data under its own owner id (nothing is lost, it returns when that account signs in again),
+           3) wipe local data + safety copies, 4) give the new account only its OWN stash (if any), 5) reload. */
+        window.__f2sSwitching=true;
+        const STASH='__f2s_stash_v1_';
+        const keys=[],snap={};
+        for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&(isCloudKey(k)||k===PENDING_KEY)&&k!==OWNER_KEY)keys.push(k)}
+        keys.forEach(k=>{snap[k]=localStorage.getItem(k)});
+        let stashed=false;
+        try{originalSet.call(localStorage,STASH+prevOwner,JSON.stringify({t:Date.now(),keys:snap}));stashed=true}catch(e){}
+        if(!stashed && (!navigator.onLine || (window.f2sNet && window.f2sNet.offline))){ window.__f2sSwitching=false; say('local','Saved on this device','Changes sync automatically when you are back online.'); return; }
+        keys.forEach(k=>originalRemove.call(localStorage,k)); /* unhooked: must NOT sync deletes to cloud */
+        try{window.__f2sVaultWipe&&window.__f2sVaultWipe()}catch(e){}
         originalSet.call(localStorage,OWNER_KEY,nextUser);
+        try{const raw=localStorage.getItem(STASH+nextUser);if(raw){const st=JSON.parse(raw)||{};Object.keys(st.keys||{}).forEach(k=>{if(isCloudKey(k)||k===PENDING_KEY)originalSet.call(localStorage,k,st.keys[k])});originalRemove.call(localStorage,STASH+nextUser)}}catch(e){}
         location.reload();
         return;
       }
@@ -16598,11 +16618,13 @@ May Allah make this journey beneficial for both of us. Please remember me in you
   // Hook only allowlisted app-state keys; Supabase auth/session keys are never mirrored.
   const originalSet=Storage.prototype.setItem;
   Storage.prototype.setItem=function(key,value){
+    if(window.__f2sSwitching && this===window.localStorage && (isCloudKey(String(key))||String(key)===PENDING_KEY)) return; /* account switch in progress */
     originalSet.call(this,key,value);
     if(this===window.localStorage) schedule(String(key));
   };
   const originalRemove=Storage.prototype.removeItem;
   Storage.prototype.removeItem=function(key){
+    if(window.__f2sSwitching && this===window.localStorage && (isCloudKey(String(key))||String(key)===PENDING_KEY)) return; /* account switch in progress */
     originalRemove.call(this,key);
     if(this===window.localStorage) schedule(String(key));
   };
@@ -29544,7 +29566,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  /* Longest single focus block of a saved session (not the session total). */
  const sessMax=x=>{const m=Number(x&&x.maxSeg)||0;if(m>0)return m;if(x&&Array.isArray(x.segs)&&x.segs.length){const v=x.segs.reduce((a,g)=>Math.max(a,Number(g&&g.seconds)||0),0);if(v>0)return v}return Math.max(0,Number(x&&x.seconds)||0)};
  function reportStudyMeta(){try{
-  const sb=window.f2sSupabase;if(!sb||typeof sb.rpc!=='function')return;
+  const sb=window.f2sSupabase;if(!sb||typeof sb.rpc!=='function')return;if(window.__f2sOwnerMismatch&&window.__f2sOwnerMismatch())return;
   const d=today();let first=null,last=null,max=0;
   const add=(st,en,sec)=>{if(!en||!st)return;if(first===null||st<first)first=st;if(last===null||en>last)last=en;if(sec>max)max=sec};
   (data.sessions||[]).forEach(x=>{if(!x||x.date!==d)return;const at=Number(x.at)||0,sec=Math.max(0,Number(x.seconds)||0);add(Number(x.startedAt)||(at-sec*1000),at,sessMax(x))});
@@ -29763,12 +29785,12 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   ['f2ssTaskTimers','f2ssTasks','f2ssPlans','f2ssStudyCalDays','f2ssFocusMapGrid','f2ssDayTimeline','f2ssReportHours','f2ssSubjectLegend','f2ssGoalLegend','f2ssSessions','f2ssTodoDays'].forEach(id=>guard(document.getElementById(id)));
  })();
  /* OFFLINE FIX 7: today's total never goes down by itself (only explicit delete/edit lowers it). Not a cloud key (no f2s_ prefix). */
- (function(){var K='__hw_total_v1',mem=null,lastW=0;
-  function load(){try{var j=JSON.parse(localStorage.getItem(K)||'null');return(j&&j.day===today())?(Number(j.v)||0):0}catch(e){return 0}}
+ (function(){var K='__hw_total_v1',mem=null,lastW=0;function own(){try{return String(localStorage.getItem('f2s_cloud_owner_v1')||'').replace(/^"+|"+$/g,'')}catch(e){return ''}}
+  function load(){try{var j=JSON.parse(localStorage.getItem(K)||'null');return(j&&j.day===today()&&(j.owner||'')===own())?(Number(j.v)||0):0}catch(e){return 0}}
   window.__f2sHWGet=function(){if(!mem||mem.day!==today())mem={day:today(),v:load()};return mem.v};
-  window.__f2sHWSet=function(v,force){v=Math.max(0,Math.floor(Number(v)||0));var c=window.__f2sHWGet();if(force||v>c){mem={day:today(),v:v};if(force||Date.now()-lastW>4000){lastW=Date.now();try{localStorage.setItem(K,JSON.stringify(mem))}catch(e){}}}};
-  window.addEventListener('pagehide',function(){try{if(mem)localStorage.setItem(K,JSON.stringify(mem))}catch(e){}});
-  document.addEventListener('visibilitychange',function(){try{if(mem)localStorage.setItem(K,JSON.stringify(mem))}catch(e){}});
+  window.__f2sHWSet=function(v,force){v=Math.max(0,Math.floor(Number(v)||0));var c=window.__f2sHWGet();if(force||v>c){mem={day:today(),v:v};if(window.__f2sSwitching)return;if(force||Date.now()-lastW>4000){lastW=Date.now();try{localStorage.setItem(K,JSON.stringify({day:mem.day,v:mem.v,owner:own()}))}catch(e){}}}};
+  window.addEventListener('pagehide',function(){try{if(mem&&!window.__f2sSwitching)localStorage.setItem(K,JSON.stringify({day:mem.day,v:mem.v,owner:own()}))}catch(e){}});
+  document.addEventListener('visibilitychange',function(){try{if(mem&&!window.__f2sSwitching)localStorage.setItem(K,JSON.stringify({day:mem.day,v:mem.v,owner:own()}))}catch(e){}});
  })();
  /* same offline-safe saved time for the active task (timer view / duration goal), so every place agrees with the task list */
  window.__f2ssSavedFor=function(name,saved){return window.__f2ssTaskLoss(name,saved,false)};
@@ -30363,12 +30385,12 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  setInterval(()=>{if(ssEl.classList.contains('open')&&ssq('#f2ssSsRename').hidden)ssLiveUpdate()},500);
  /* F2S: persist the main timer so a locked screen / discarded tab / reload never loses or restarts it. */
  (function(){const K='f2s_main_timer_v2',MAX=6*3600*1000;
-  const BK2='__f2s_timer_bak_v1';const save2=()=>{try{localStorage.setItem(K,JSON.stringify({day:today(),running,startedAt,elapsed,seen:Date.now(),stopAt:Number(window.__f2sLastStopAt)||0,segs:pausedSegs,task:activeTaskText,color:activeTaskColor,pend:Number(window.__f2sPendingStopSec)||0}))}catch(_){}
+  const BK2='__f2s_timer_bak_v1';const __own=()=>{try{return String(localStorage.getItem('f2s_cloud_owner_v1')||'').replace(/^"+|"+$/g,'')}catch(_){return ''}};const save2=()=>{if(window.__f2sSwitching)return;try{localStorage.setItem(K,JSON.stringify({owner:__own(),day:today(),running,startedAt,elapsed,seen:Date.now(),stopAt:Number(window.__f2sLastStopAt)||0,segs:pausedSegs,task:activeTaskText,color:activeTaskColor,pend:Number(window.__f2sPendingStopSec)||0}))}catch(_){}
   /* OFFLINE FIX 4: independent backup of the paused (not yet finished) task time, so it survives reload / offline switch */
-  try{localStorage.setItem(BK2,JSON.stringify({day:today(),running:!!running,startedAt,elapsed,seen:Date.now(),segs:(pausedSegs||[]).slice(-200),task:activeTaskText,color:activeTaskColor}))}catch(_){}};
+  try{localStorage.setItem(BK2,JSON.stringify({owner:__own(),day:today(),running:!!running,startedAt,elapsed,seen:Date.now(),segs:(pausedSegs||[]).slice(-200),task:activeTaskText,color:activeTaskColor}))}catch(_){}};
   window.__f2sPersistMainTimer=save2;
-  try{let st=JSON.parse(localStorage.getItem(K)||'null');
-   try{const _b=JSON.parse(localStorage.getItem(BK2)||'null');if(_b&&_b.day===today()&&!_b.running&&Number(_b.elapsed)>0&&_b.task&&(!st||st.running===false||!st.running)&&(!st||st.day!==today()||(Number(st.elapsed)||0)<Number(_b.elapsed)))st=Object.assign({},st||{},_b)}catch(_){}
+  try{let st=JSON.parse(localStorage.getItem(K)||'null');if(st&&st.owner&&st.owner!==__own())st=null;
+   try{const _b=JSON.parse(localStorage.getItem(BK2)||'null');if(_b&&(_b.owner||'')===__own()&&_b.day===today()&&!_b.running&&Number(_b.elapsed)>0&&_b.task&&(!st||st.running===false||!st.running)&&(!st||st.day!==today()||(Number(st.elapsed)||0)<Number(_b.elapsed)))st=Object.assign({},st||{},_b)}catch(_){}
    if(st&&Number(st.stopAt)>0)window.__f2sLastStopAt=Math.max(Number(window.__f2sLastStopAt)||0,Number(st.stopAt)||0);
    const fresh=st&&st.running&&Number(st.startedAt)>0&&Number(st.startedAt)<=Date.now()&&(Date.now()-Number(st.seen||0))<=MAX;
    /* a timer still running past midnight must survive a reload; a paused leftover from another day is dropped */
@@ -35229,8 +35251,8 @@ async function egDeleteGroup(id,ownerId){
    return (atBefore-pa<2||newSec>ps+1)?atBefore:pa;
   }catch(_){return atBefore}
  };
- const persistSrv=()=>{try{const sc=window.__f2sServerCompleted;if(sc&&sc.day===dayKey())localStorage.setItem(SRV_K,JSON.stringify({day:sc.day,sec:sc.sec,at:sc.at}))}catch(_){}};
- try{const j=JSON.parse(localStorage.getItem(SRV_K)||'null');if(j&&j.day===dayKey()&&Number.isFinite(Number(j.sec))&&!window.__f2sServerCompleted)window.__f2sServerCompleted={sec:Math.max(0,Number(j.sec)||0),day:j.day,at:(j.at==null||!Number.isFinite(Number(j.at)))?undefined:Number(j.at)}}catch(_){}
+ const persistSrv=()=>{try{if(window.__f2sSwitching)return;const sc=window.__f2sServerCompleted;if(sc&&sc.day===dayKey())localStorage.setItem(SRV_K,JSON.stringify({day:sc.day,sec:sc.sec,at:sc.at,owner:String(localStorage.getItem('f2s_cloud_owner_v1')||'').replace(/^"+|"+$/g,'')}))}catch(_){}};
+ try{const j=JSON.parse(localStorage.getItem(SRV_K)||'null');if(j&&j.day===dayKey()&&(j.owner||'')===(String(localStorage.getItem('f2s_cloud_owner_v1')||'').replace(/^"+|"+$/g,''))&&Number.isFinite(Number(j.sec))&&!window.__f2sServerCompleted)window.__f2sServerCompleted={sec:Math.max(0,Number(j.sec)||0),day:j.day,at:(j.at==null||!Number.isFinite(Number(j.at)))?undefined:Number(j.at)}}catch(_){}
  /* OFFLINE FIX: the cached server total was restored silently, so the screen kept showing 00:00:00 until a server call succeeded (never, offline). Tell the UI to repaint. */
  [0,300,1200,3000].forEach(ms=>setTimeout(()=>{try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}},ms));
  /* OFFLINE FIX 2: if this device's own saved study today is LESS than what the cached server snapshot says it had counted (local data lost / reset),
@@ -35248,7 +35270,7 @@ async function egDeleteGroup(id,ownerId){
   async function call(action){const r=await callOnce(action);if(r===null&&authFail){authFail=false;try{await sb.auth.refreshSession()}catch(_){}return await callOnce(action)}return r}
   async function callOnce(action){
   if(window.f2sNet&&window.f2sNet.offline){if(action==='start'||action==='stop')retryAction=action;try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}return null;}
-  if(busy){queuedAction=action;return null;}busy=true;
+  if(window.__f2sOwnerMismatch&&window.__f2sOwnerMismatch())return null;if(busy){queuedAction=action;return null;}busy=true;
   const atBefore=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
   const prevSc=window.__f2sServerCompleted;
   try{
