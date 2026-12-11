@@ -31,6 +31,68 @@
 <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://cqbxtjfwitbnwlnwxnrw.supabase.co" crossorigin>
+<script id="f2s-task-vault">
+/* F2S Task Vault: tasks/subtasks never disappear unless the user deletes them.
+   Keeps a safety copy in localStorage + IndexedDB and restores anything missing on startup. */
+(function(){
+ var KEY='f2s_study_system_v1',VK='__f2s_vault_v1',OWN='f2s_cloud_owner_v1',DBN='__f2s_vault_db';
+ var LS;try{LS=window.localStorage}catch(e){return}if(!LS)return;
+ var rawSet=Storage.prototype.setItem;
+ function tk(t){return [t&&t.text,t&&t.date,(t&&t.repeatGroup)||''].join('|')}
+ function J(s){try{return JSON.parse(s)}catch(e){return null}}
+ function owner(){try{return LS.getItem(OWN)||''}catch(e){return ''}}
+ function tomb(o){var m={};((o&&o.deletedTasks)||[]).forEach(function(k){m[k]=0});var a=(o&&o.deletedTasksAt)||{};Object.keys(a).forEach(function(k){m[k]=Math.max(m[k]||0,Number(a[k])||0)});return m}
+ function union(a,b){var m={};[a,b].forEach(function(x){Object.keys(x).forEach(function(k){m[k]=(k in m)?Math.max(m[k],x[k]):x[k]})});return m}
+ function alive(t,m){var k=tk(t);return !(k in m)||(Number(t&&t._u)||0)>m[k]}
+ function sk(x){return (x&&x.at)?'at:'+x.at:JSON.stringify(x)}
+ /* merge snapshot v into cur; returns number of tasks restored (+ wiped logs restored) */
+ function restore(cur,v){
+  if(!v||typeof v!=='object'||(v.owner&&v.owner!==owner()))return 0;
+  var n=0,tm=union(tomb(v),tomb(cur));
+  if(!Array.isArray(cur.tasks))cur.tasks=[];
+  var have={};cur.tasks.forEach(function(t){have[tk(t)]=1});
+  (v.tasks||[]).forEach(function(t){if(t&&!t.repeatForeverDaily&&!have[tk(t)]&&alive(t,tm)){cur.tasks.push(t);have[tk(t)]=1;n++}});
+  ['sessions','breaks','prayers'].forEach(function(f){
+   if(!Array.isArray(v[f])||!v[f].length)return;
+   if(Array.isArray(cur[f])&&cur[f].length)return; /* only when the log was fully wiped */
+   var cap='deleted'+f.charAt(0).toUpperCase()+f.slice(1),dead={};
+   [cur,v].forEach(function(o){((o&&o[cap])||[]).forEach(function(x){dead[String(x)]=1})});
+   cur[f]=v[f].filter(function(x){return x&&!(x.at&&dead[String(x.at)])});if(cur[f].length)n++;
+  });
+  return n;
+ }
+ function idb(cb){try{var r=indexedDB.open(DBN,1);r.onupgradeneeded=function(){r.result.createObjectStore('kv')};r.onsuccess=function(){cb(r.result)};r.onerror=function(){}}catch(e){}}
+ var pend=null,pt=null;
+ function flushIdb(){if(!pend)return;var o=pend;pend=null;idb(function(db){try{var tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(o,'study');tx.oncomplete=function(){db.close()};tx.onerror=function(){db.close()}}catch(e){}})}
+ function mirror(val){
+  var o=J(val);if(!o||typeof o!=='object')return;
+  var prev=J(LS.getItem(VK))||{},own=owner();
+  var tm=union(tomb(prev&&prev.owner===own?prev:{}),tomb(o));
+  var tasks=(o.tasks||[]).slice(),have={};tasks.forEach(function(t){have[tk(t)]=1});
+  if(prev&&Array.isArray(prev.tasks)&&(!prev.owner||prev.owner===own))prev.tasks.forEach(function(t){if(t&&!t.repeatForeverDaily&&!have[tk(t)]&&alive(t,tm)){tasks.push(t);have[tk(t)]=1}});
+  var snap={owner:own,t:Date.now(),tasks:tasks,deletedTasks:o.deletedTasks||[],deletedTasksAt:o.deletedTasksAt||{},deletedSessions:o.deletedSessions||[],deletedBreaks:o.deletedBreaks||[],deletedPrayers:o.deletedPrayers||[]};
+  try{rawSet.call(LS,VK,JSON.stringify(snap))}catch(e){}
+  var full={owner:own,t:Date.now()};Object.keys(o).forEach(function(k){full[k]=o[k]});
+  full.tasks=tasks;pend=full;clearTimeout(pt);pt=setTimeout(flushIdb,400);
+ }
+ /* 1) synchronous restore before the app reads its data */
+ try{var cur0=J(LS.getItem(KEY)),v0=J(LS.getItem(VK));if(v0){var base=(cur0&&typeof cur0==='object')?cur0:{};if(restore(base,v0))rawSet.call(LS,KEY,JSON.stringify(base))}}catch(e){}
+ /* 2) mirror every write of the study data (before the write, so it survives a full-storage failure) */
+ Storage.prototype.setItem=function(k,val){
+  if(this===LS&&k===KEY){try{mirror(val)}catch(e){}}
+  return rawSet.apply(this,arguments);
+ };
+ document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'){clearTimeout(pt);flushIdb()}});
+ window.addEventListener('pagehide',function(){clearTimeout(pt);flushIdb()});
+ /* 3) async restore from IndexedDB (in case localStorage itself was cleared by the browser/WebView) */
+ try{idb(function(db){try{var g=db.transaction('kv','readonly').objectStore('kv').get('study');g.onsuccess=function(){var v=g.result;db.close();if(!v)return;
+  var cur=J(LS.getItem(KEY));cur=(cur&&typeof cur==='object')?cur:{};
+  if(restore(cur,v)>0){try{rawSet.call(LS,KEY,JSON.stringify(cur))}catch(e){return}
+   try{if(sessionStorage.getItem('__f2s_vr'))return;sessionStorage.setItem('__f2s_vr','1')}catch(e){return}
+   location.reload();}
+ };g.onerror=function(){db.close()}}catch(e){}})}catch(e){}
+})();
+</script>
 <script id="f2s-net-core">
 /* F2S Online / Offline mode.
    - No internet on open -> "No internet connection" sheet: Continue offline or Try again.
@@ -16477,11 +16539,15 @@ May Allah make this journey beneficial for both of us. Please remember me in you
               const kf=x=>(x&&x.at)?'at:'+x.at:JSON.stringify(x);
               const un=(a,b)=>{const m=new Map();[...(Array.isArray(a)?a:[]),...(Array.isArray(b)?b:[])].forEach(x=>{const k=kf(x);if(!m.has(k))m.set(k,x)});return [...m.values()]};
               const tk=t=>[t&&t.text,t&&t.date,t&&t.repeatGroup||''].join('|');
-              const dT=new Set([...(val.deletedTasks||[]),...(loc.deletedTasks||[])]);
-              const tm=new Map();[...(Array.isArray(val.tasks)?val.tasks:[]),...(Array.isArray(loc.tasks)?loc.tasks:[])].forEach(t=>{const k=tk(t);if(!tm.has(k))tm.set(k,t)});
+              const tombOf=o=>{const m={};((o&&o.deletedTasks)||[]).forEach(k=>{m[k]=0});const a=(o&&o.deletedTasksAt)||{};Object.keys(a).forEach(k=>{m[k]=Math.max(m[k]||0,Number(a[k])||0)});return m};
+              const dTm=tombOf(val),_tB=tombOf(loc);Object.keys(_tB).forEach(k=>{dTm[k]=(k in dTm)?Math.max(dTm[k],_tB[k]):_tB[k]});
+              const locKeys=new Set((Array.isArray(loc.tasks)?loc.tasks:[]).filter(Boolean).map(tk));
+              const keep=t=>{const k=tk(t);if(!(k in dTm))return true;const ts=dTm[k];if(ts>0)return (+t._u||0)>ts;return locKeys.has(k)};
+              const dT=new Set(Object.keys(dTm));
+              const tm=new Map();(Array.isArray(val.tasks)?val.tasks:[]).forEach(t=>{if(t)tm.set(tk(t),t)});(Array.isArray(loc.tasks)?loc.tasks:[]).forEach(t=>{if(!t)return;const k=tk(t),c=tm.get(k);if(!c||(+t._u||0)>=(+c._u||0))tm.set(k,t)});
               const dead=[...new Set([...(val.deletedSessions||[]),...(loc.deletedSessions||[])])];
               const ds=new Set(dead.map(String));
-              val={...val,...loc,sessions:un(val.sessions,loc.sessions).filter(x=>!(x&&x.at&&ds.has(String(x.at)))),breaks:un(val.breaks,loc.breaks),tasks:[...tm.values()].filter(t=>!dT.has(tk(t))&&!(t&&t.repeatForeverDaily&&!t.done&&String(t.date)>(()=>{const f=new Date();f.setDate(f.getDate()+130);return f.getFullYear()+'-'+String(f.getMonth()+1).padStart(2,'0')+'-'+String(f.getDate()).padStart(2,'0')})())),deletedSessions:dead,deletedTasks:[...dT]};
+              val={...val,...loc,sessions:un(val.sessions,loc.sessions).filter(x=>!(x&&x.at&&ds.has(String(x.at)))),breaks:un(val.breaks,loc.breaks),tasks:[...tm.values()].filter(t=>keep(t)&&!(t&&t.repeatForeverDaily&&!t.done&&String(t.date)>(()=>{const f=new Date();f.setDate(f.getDate()+130);return f.getFullYear()+'-'+String(f.getMonth()+1).padStart(2,'0')+'-'+String(f.getDate()).padStart(2,'0')})())),deletedSessions:dead,deletedTasks:[...dT],deletedTasksAt:Object.fromEntries(Object.entries(dTm).filter(e=>e[1]>0))};
               dirtyAfterMerge.push(row.state_key);
             }
           }
@@ -28978,6 +29044,59 @@ body.f2s-study-system-open #f2sStudySystemPage{display:block}
 
 .f2ss-goal-wrap{display:flex;align-items:center;gap:7px}.f2ss-goal-settings-btn{width:25px;height:25px;border:1px solid #294334;border-radius:8px;background:#0b1510;color:#9dc4a7;font-size:12px;display:grid;place-items:center;cursor:pointer}.f2ss-goal-modal{display:none;position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.72);backdrop-filter:blur(8px);align-items:center;justify-content:center;padding:16px}.f2ss-goal-modal.open{display:flex}.f2ss-goal-dialog{width:min(100%,360px);border:1px solid #294334;border-radius:18px;background:linear-gradient(145deg,#101b14,#070b08);box-shadow:0 24px 70px #0009;padding:18px}.f2ss-goal-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:16px}.f2ss-goal-dialog-head h3{margin:0;color:#e1eee4;font:700 16px Inter,sans-serif}.f2ss-goal-dialog-head p{margin:5px 0 0;color:#849a89;font:10px Inter,sans-serif}.f2ss-goal-close{border:0;background:transparent;color:#9db2a2;font-size:24px;cursor:pointer}.f2ss-goal-setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #1b2b20}.f2ss-goal-setting-row>label{color:#d0e1d4;font:650 11px Inter,sans-serif}.f2ss-goal-setting-row>div{display:flex;flex-direction:column;align-items:flex-end;gap:4px}.f2ss-goal-setting-row input{width:100px;background:#0a120d;border:1px solid #304a36;border-radius:9px;color:#e0eee4;padding:8px;text-align:center;font:700 13px Inter,sans-serif}.f2ss-goal-setting-row small{color:#7e9584;font:9px Inter,sans-serif}.f2ss-goal-modal-actions{display:flex;gap:8px;margin-top:16px}.f2ss-goal-modal-actions button{flex:1;padding:10px;border-radius:9px;font:650 10px Inter,sans-serif;cursor:pointer}.f2ss-goal-reset{background:#101812;border:1px solid #304536;color:#9eb5a3}.f2ss-goal-save{background:#1b3925;border:1px solid #426c4e;color:#cce5d1}
 </style>
+<style id="f2s-break-tags">
+#f2sBrk{position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:20px}
+#f2sBrk .bk{width:100%;max-width:360px;max-height:85vh;overflow:auto;background:#0d1411;color:#f0f5f1;border:1px solid #24342c;border-radius:22px;padding:20px}
+#f2sBrk h3{margin:0 0 14px;font-size:18px}
+#f2sBrk button{background:none;border:0;color:inherit;font:inherit;padding:10px;border-radius:10px;cursor:pointer}
+#f2sBrk .bk-g{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#f2sBrk .bk-g button{background:#131d18;padding:15px 6px;overflow-wrap:anywhere}
+#f2sBrk .bk-f{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;color:#91e2bd}
+#f2sBrk .bk-r{display:flex;align-items:center;gap:2px}
+#f2sBrk .bk-r span,#f2sBrk input{flex:1;min-width:0;overflow-wrap:anywhere}
+#f2sBrk input{background:#080d0b;color:inherit;border:1px solid #24342c;border-radius:10px;padding:10px;font-size:16px}
+#f2sBrk{align-items:flex-end;padding:0;background:rgba(2,6,4,.72);backdrop-filter:blur(6px)}
+#f2sBrk .bk{max-width:460px;border-radius:28px 28px 0 0;border-bottom:0;background:linear-gradient(180deg,#111c17,#080d0b 70%);padding:10px 20px calc(20px + env(safe-area-inset-bottom,0px));box-shadow:0 -18px 50px rgba(0,0,0,.55)}
+#f2sBrk .bk-grab{width:42px;height:4px;border-radius:4px;background:#34493e;margin:0 auto 18px}
+#f2sBrk h3{margin:0 0 4px;font-size:20px;text-align:center;color:#f0f5f1}
+#f2sBrk .bk-sub{margin:0 0 18px;font-size:13px;text-align:center;color:#8f9e95}
+#f2sBrk .bk-g{gap:10px}
+#f2sBrk .bk-g button{border:1px solid #24342c;border-radius:16px;font-weight:600}
+#f2sBrk .bk-g button:active{background:#1d3a2c;border-color:#91e2bd}
+#f2sBrk .bk-r{gap:4px;padding:4px 0;border-bottom:1px solid #1a2620}
+#f2sBrk .bk-f{justify-content:space-between;margin-top:18px}
+#f2sBrk .bk-f button{flex:1;border:1px solid #24342c;border-radius:14px;padding:13px;font-weight:600}
+@media(min-width:700px){#f2sBrk{align-items:center}#f2sBrk .bk{border-radius:26px;border-bottom:1px solid #24342c}}
+#f2sBrk{font-family:Inter,system-ui,sans-serif}
+#f2sBrk h3{font-size:17px}
+#f2sBrk .bk-sub{font-size:12px;margin-bottom:14px}
+#f2sBrk .bk-g{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+#f2sBrk .bk-g button{padding:8px 14px;border-radius:99px;font-size:13px;min-height:36px}
+#f2sBrk .bk-f{margin-top:16px}
+#f2sBrk .bk-f button{padding:10px;font-size:13px;border-radius:12px}
+#f2sBrk .bk-g button[data-a="pick"]{color:var(--c,#f0f5f1);border-color:var(--c,#24342c);background:#131d18;background:color-mix(in srgb,var(--c) 13%,#131d18)}
+#f2sBrk .bk-g button[data-a="pick"]:active{background:color-mix(in srgb,var(--c) 28%,#131d18)}
+#f2sBrk .bk-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:8px;vertical-align:middle}
+#f2sBrk .bk-r span[style]{color:var(--c)}
+#f2sStudySystemPage #f2ssBreakStats{margin:12px 0;padding:14px;border:1px solid rgba(120,168,140,.2)!important;border-radius:15px;font-family:Inter,system-ui,sans-serif}
+#f2sStudySystemPage #f2ssBreakStats button{background:none;border:0;color:#8f9e95;font:600 11px Inter,sans-serif;cursor:pointer;padding:7px 10px;border-radius:8px}
+#f2sStudySystemPage #f2ssBreakStats h3{margin:0;font-size:14px}
+#f2sStudySystemPage #f2ssBreakStats [data-edit]{color:#91e2bd;border:1px solid rgba(120,168,140,.25)}
+#f2sStudySystemPage #f2ssBreakStats .bk-seg{display:flex;gap:3px;padding:3px;margin:10px 0;background:#0d1411;border-radius:11px}
+#f2sStudySystemPage #f2ssBreakStats .bk-seg button{flex:1}
+#f2sStudySystemPage #f2ssBreakStats .bk-seg [aria-pressed="true"]{background:#1d3a2c;color:#d6f5e6}
+#f2sStudySystemPage #f2ssBreakStats .bk-donut{width:132px;height:132px;border-radius:50%;margin:14px auto;display:grid;place-items:center}
+#f2sStudySystemPage #f2ssBreakStats .bk-donut p{width:102px;height:102px;border-radius:50%;background:#070b09;display:flex;flex-direction:column;justify-content:center;text-align:center;margin:0;color:#8f9e95;font-size:10px}
+#f2sStudySystemPage #f2ssBreakStats .bk-donut b{font-size:18px;color:#f0f5f1}
+#f2sStudySystemPage #f2ssBreakStats ul{list-style:none;padding:0;margin:0}
+#f2sStudySystemPage #f2ssBreakStats li{display:grid;grid-template-columns:8px 1fr auto 36px;align-items:center;column-gap:9px;padding:9px 0;border-top:1px solid #17231c;font-size:12px}
+#f2sStudySystemPage #f2ssBreakStats li i{width:8px;height:8px;border-radius:50%}
+#f2sStudySystemPage #f2ssBreakStats small{display:block;color:#8f9e95;font-size:10px}
+#f2sStudySystemPage #f2ssBreakStats em{text-align:right;font-style:normal;color:#91e2bd}
+#f2sStudySystemPage #f2ssBreakStats u{grid-column:2/-1;height:4px;margin-top:6px;background:#15201a;border-radius:4px;overflow:hidden;text-decoration:none}
+#f2sStudySystemPage #f2ssBreakStats s{display:block;height:100%;text-decoration:none}
+#f2sStudySystemPage #f2ssBreakStats .bk-empty{margin:16px 6px 6px;text-align:center;color:#8f9e95;font-size:12px;line-height:1.6}
+</style>
 <div id="f2sStudySystemPage" aria-label="F2S Study System">
  <div class="f2ss-wrap">
   <header class="f2ss-head"><div><div class="f2ss-kicker">FAJR TO SUCCESS · FOCUS SPACE</div><div class="f2ss-subline" id="f2ssSubLine"><span class="f2ss-date" id="f2ssDateText"></span><span class="f2ss-sec" id="f2ssSecWrap" hidden><em id="f2ssSecLabel"></em><b id="f2ssSecTime">00:00:00</b></span></div></div><button type="button" class="f2ss-goal-settings-btn" id="f2ssGoalSettingsOpen" aria-label="Study settings" title="Study goal &amp; avatar settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h9M17 5h3M4 12h3M11 12h9M4 19h7M15 19h5"/><circle cx="15" cy="5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="13" cy="19" r="2"/></svg></button></header>
@@ -29221,6 +29340,10 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
        <div><span>Start time</span><strong id="f2ssReportStart">—</strong></div>
        <div><span>End time</span><strong id="f2ssReportEnd">—</strong></div>
       </div>
+      <div class="f2ss-report-times">
+       <div><span>Sessions</span><strong id="f2ssReportSessions">0</strong></div>
+       <div><span>Allowed apps</span><strong id="f2ssReportAllowed">00:00:00</strong></div>
+      </div>
       <div class="f2ss-report-activity">
        <div class="f2ss-report-activity-copy"><span>Hourly study activity</span><strong id="f2ssReportPeak">No activity recorded</strong></div>
        <div class="f2ss-hour-chart" id="f2ssReportHours"></div>
@@ -29248,6 +29371,8 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
      <div class="f2ss-timeline-heading"><h3>Timeline</h3><span id="f2ssTimelineDate">SELECTED DATE</span></div>
      <div id="f2ssDayTimeline" class="f2ss-day-timeline"></div>
     </div>
+    <div id="f2ssBreakStats" class="f2ss-panel"></div>
+    <div id="f2ssOverviewHidden" style="display:none!important" aria-hidden="true">
     <div class="f2ss-selected-date-heading"><span>SELECTED DATE OVERVIEW</span><strong id="f2ssSelectedDateLabel">Today</strong></div>
     <div class="f2ss-stat-grid"><div class="f2ss-stat"><small>Study time</small><strong id="f2ssStatToday">00:00</strong><span>Focused on this date</span></div><div class="f2ss-stat"><small>Daily goal</small><strong id="f2ssStatWeek">05:00</strong><span id="f2ssGoalCaption">Goal target</span></div><div class="f2ss-stat"><small>Sessions</small><strong id="f2ssStatSessions">0</strong><span>Saved on this date</span></div><div class="f2ss-stat"><small>Tasks done</small><strong id="f2ssStatTasks">0/0</strong><span>Selected date checklist</span></div></div>
     <div class="f2ss-selected-progress">
@@ -29255,6 +29380,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
      <div class="f2ss-selected-progress-track"><i id="f2ssSelectedGoalFill"></i></div>
      <div class="f2ss-selected-progress-row f2ss-task-progress-row"><span>Task completion</span><b id="f2ssSelectedTaskPct">0%</b></div>
      <div class="f2ss-selected-progress-track task"><i id="f2ssSelectedTaskFill"></i></div>
+    </div>
     </div>
     <div class="f2ss-panel-head f2ss-selected-sessions-head" style="margin-top:18px"><h3>Sessions</h3><small id="f2ssSessionsDateLabel">SELECTED DATE</small></div><button type="button" id="f2ssDeleteTodayAll" class="f2ss-delete-all" hidden>🗑 Delete all today's sessions</button><div class="f2ss-session-list" id="f2ssSessions"></div>
    </div>
@@ -29390,6 +29516,10 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  try{data={...data,...JSON.parse(localStorage.getItem(KEY)||'{}')};if(!Array.isArray(data.plans))data.plans=[];if(!Array.isArray(data.tasks))data.tasks=[];if(!Array.isArray(data.sessions))data.sessions=[];if(!Array.isArray(data.breaks))data.breaks=[];if(!Array.isArray(data.prayers))data.prayers=[];if(!Array.isArray(data.deletedBreaks))data.deletedBreaks=[];if(!Array.isArray(data.deletedPrayers))data.deletedPrayers=[];/* Migrate older Planner entries into the shared task list so they appear in To-Do and Timer too. */data.plans.forEach(p=>{if(p.date&&p.text&&!data.tasks.some(t=>t.date===p.date&&t.text===p.text&&t.source==='planner'))data.tasks.push({text:p.text,done:false,subTasks:[],date:p.date,source:'planner'})});data.plans=[];}catch(e){}
  const tkey=t=>[t&&t.text,t&&t.date,t&&t.repeatGroup||''].join('|');
  let _prevTK=new Set((data.tasks||[]).map(tkey));
+ const __sg=t=>JSON.stringify(t,(kk,v)=>kk==='_u'?undefined:v),__sig=new Map();(data.tasks||[]).forEach(t=>{if(t)__sig.set(tkey(t),__sg(t))});
+ const __tomb=o=>{const m={};((o&&o.deletedTasks)||[]).forEach(k=>{m[k]=0});const a=(o&&o.deletedTasksAt)||{};Object.keys(a).forEach(k=>{m[k]=Math.max(m[k]||0,Number(a[k])||0)});return m};
+ const __union=(a,b)=>{const m={...a};Object.keys(b).forEach(k=>{m[k]=(k in m)?Math.max(m[k],b[k]):b[k]});return m};
+ const __setTomb=m=>{data.deletedTasks=Object.keys(m).slice(-5000);const at={};data.deletedTasks.forEach(k=>{if(m[k]>0)at[k]=m[k]});data.deletedTasksAt=at};
  let _metaT=0,_metaLast='';
  /* Publish today's Start / Last stop / Max focus so other members' profile cards can show them. */
  /* Longest single focus block of a saved session (not the session total). */
@@ -29427,13 +29557,17 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   _prevTK=new Set(data.tasks.map(tkey));
  }catch(e){console.warn('[F2S] repeat tasks normalize failed',e)}};
  const save=()=>{try{
+  const __ur=new Set();{const __c0=new Set((data.tasks||[]).map(tkey));_prevTK.forEach(k=>{if(!__c0.has(k))__ur.add(k)})}
   normalizeForeverTasks();
   clearTimeout(_metaT);_metaT=setTimeout(reportStudyMeta,1500);
+  try{const ext=JSON.parse(localStorage.getItem(KEY)||'null');if(ext&&Array.isArray(ext.tasks)){const tmE=__union(__tomb(ext),__tomb(data));const idx=new Map((data.tasks||[]).map(t=>[tkey(t),t]));ext.tasks.forEach(t=>{if(!t)return;const k=tkey(t),m=idx.get(k);if(!m){if(!_prevTK.has(k)&&!__ur.has(k)&&(!(k in tmE)||(+t._u||0)>tmE[k])){data.tasks.push(t);idx.set(k,t);__sig.set(k,__sg(t))}}else if((+t._u||0)>(+m._u||0)){Object.keys(m).forEach(x=>delete m[x]);Object.assign(m,t);__sig.set(k,__sg(m))}})}}catch(_){}
   const cur=new Set((data.tasks||[]).map(tkey));
-  const dt=new Set(Array.isArray(data.deletedTasks)?data.deletedTasks:[]);
-  _prevTK.forEach(k=>{if(!cur.has(k))dt.add(k)});
-  cur.forEach(k=>dt.delete(k));
-  data.deletedTasks=[...dt].slice(-500);_prevTK=cur;
+  const __tm=__tomb(data),__now=Date.now();
+  __ur.forEach(k=>{if(!cur.has(k))__tm[k]=__now});
+  _prevTK.forEach(k=>{if(!cur.has(k))__tm[k]=__now});
+  cur.forEach(k=>{delete __tm[k]});
+  __setTomb(__tm);_prevTK=cur;
+  (data.tasks||[]).forEach(t=>{if(!t)return;const k=tkey(t),s=__sg(t);if(__sig.get(k)!==s){t._u=__now;__sig.set(k,s)}});
   (window.__f2sSafeSet||((k,v)=>localStorage.setItem(k,v)))(KEY,JSON.stringify(data))}catch(e){console.warn('[F2S] study save failed',e);try{toast((e&&/blocked in this preview/.test(e.message||'')||/sandbox/i.test(String(e&&e.message)))?'Saving is blocked in this preview. Download index.html and open it in Chrome / your site.':'Storage full - '+(e&&e.message||''))}catch(_){}}};
 
  /* Cloud restore writes the saved state into localStorage, but this engine keeps its own in-memory copy.
@@ -29449,7 +29583,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
    const dead=new Set(data.deletedSessions.map(String));
    data.sessions=mergeLog(data.sessions,s.sessions).filter(x=>!(x&&x.at&&dead.has(String(x.at))));
    data.deletedBreaks=[...new Set([...(data.deletedBreaks||[]),...(Array.isArray(s.deletedBreaks)?s.deletedBreaks:[])])];data.deletedPrayers=[...new Set([...(data.deletedPrayers||[]),...(Array.isArray(s.deletedPrayers)?s.deletedPrayers:[])])];{const dB=new Set(data.deletedBreaks.map(String)),dP=new Set(data.deletedPrayers.map(String));data.breaks=mergeLog(data.breaks,s.breaks).filter(x=>!(x&&x.at&&dB.has(String(x.at))));data.prayers=mergeLog(data.prayers,s.prayers).filter(x=>!(x&&x.at&&dP.has(String(x.at))))}
-   {const dT=new Set([...(data.deletedTasks||[]),...(Array.isArray(s.deletedTasks)?s.deletedTasks:[])]);data.deletedTasks=[...dT];const have=new Set(data.tasks.map(tkey));(Array.isArray(s.tasks)?s.tasks:[]).forEach(t=>{if(t&&!have.has(tkey(t))&&!dT.has(tkey(t))){data.tasks.push(t);have.add(tkey(t))}});data.tasks=data.tasks.filter(t=>!dT.has(tkey(t)));_prevTK=new Set(data.tasks.map(tkey))}
+   {const tm=__union(__tomb(data),__tomb(s));const idx=new Map(data.tasks.map(t=>[tkey(t),t]));(Array.isArray(s.tasks)?s.tasks:[]).forEach(t=>{if(!t)return;const k=tkey(t),m=idx.get(k);if(!m){if(!(k in tm)||(+t._u||0)>tm[k]){data.tasks.push(t);idx.set(k,t);__sig.set(k,__sg(t))}}else if((+t._u||0)>(+m._u||0)){Object.keys(m).forEach(x=>delete m[x]);Object.assign(m,t);__sig.set(k,__sg(m))}});data.tasks=data.tasks.filter(t=>{const k=tkey(t);return !(k in tm)||!(tm[k]>0)||(+t._u||0)>tm[k]});__setTomb(tm);_prevTK=new Set(data.tasks.map(tkey))}
   }
   try{const c=JSON.parse(localStorage.getItem('f2s_personal_daily_checkins_v1')||'null');if(c&&typeof c==='object'&&typeof checkinStore==='object'){Object.keys(c).forEach(d=>{checkinStore[d]={...(c[d]||{}),...(checkinStore[d]||{})}});saveCheckin()}}catch(e){}
   try{const __sc=window.__f2sServerCompleted;if(__t0!==null&&__sc&&__sc.at!=null)__sc.at=Number(__sc.at)+(totalFor(x=>x.date===today())-__t0)}catch(_){}
@@ -29706,6 +29840,8 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   $('f2ssReportMax').textContent=`${Math.floor(__rm/3600)}:${pad(Math.floor(__rm%3600/60))}:${pad(Math.floor(__rm%60))}`;
   $('f2ssReportStart').textContent=reportTimes.length?reportFmt(reportTimes[0].start):(__pm.first?reportFmt(__pm.first):'—');
   $('f2ssReportEnd').textContent=reportTimes.length?reportFmt(reportTimes.reduce((max,x)=>Math.max(max,x.end),0)):(__pm.last?reportFmt(__pm.last):'—');
+  $('f2ssReportSessions').textContent=String(reportSessions.length);
+  (function(){const as=(typeof window.__f2sAllowedAppSecs==='function')?Math.max(0,Math.floor(window.__f2sAllowedAppSecs(statsDate)||0)):0;const fm=v=>{v=Math.max(0,Math.floor(v));return `${Math.floor(v/3600)}:${pad(Math.floor(v%3600/60))}:${pad(v%60)}`};$('f2ssReportAllowed').textContent=fm(as);if(typeof window.__f2sAllowedAppRefresh==='function')window.__f2sAllowedAppRefresh(statsDate,t=>{const el=document.getElementById('f2ssReportAllowed');if(el)el.textContent=fm(t)})})();
   const hourly=Array(24).fill(0);
   reportTimes.forEach(s=>{
     let cursor=s.start,remaining=Math.max(0,s.seconds);
@@ -29735,6 +29871,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   $('f2ssGoalCenter').textContent=goalPercent+'%';
   $('f2ssGoalLegend').innerHTML=`<div class="f2ss-legend-row"><i class="f2ss-legend-dot" style="background:#08705d"></i><span class="f2ss-legend-name">Study</span><span class="f2ss-legend-value">${short(reportTotal)}</span></div><div class="f2ss-legend-row"><i class="f2ss-legend-dot" style="background:#a8a8a8"></i><span class="f2ss-legend-name">Remaining goal</span><span class="f2ss-legend-value">${short(remainingGoal)}</span></div>`;
 
+  brkStats(statsDate);
   $('f2ssSelectedDateLabel').textContent=statsDate===today()?'Today · '+statsDateLabel:statsDateLabel;
   $('f2ssStatToday').textContent=short(selectedStudySecs);$('f2ssStatWeek').textContent=goalLabel(selectedGoal);$('f2ssGoalCaption').textContent=(selectedGoal/3600)+'-hour target';
   const __unsavedOn=statsDate===today()&&(pausedSegs.length>0||elapsed>0||running),__srvExtra=statsDate===today()?serverExtra():0;$('f2ssStatSessions').textContent=selectedSessions.length+(__unsavedOn?1:0)+(__srvExtra>0?1:0)+(__pastGap>=60?1:0);$('f2ssStatTasks').textContent=selectedTasksDone+'/'+selectedTasks.length;
@@ -30039,18 +30176,55 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  function sessionTimeParts(item){const endMs=Number(item.at)||Date.now(),startMs=Number(item.startedAt)||endMs-Math.max(0,Number(item.seconds)||0)*1000;const fmt=ms=>{const d=new Date(ms);return pad(d.getHours())+':'+pad(d.getMinutes())};return {start:fmt(startMs),end:fmt(endMs)}}
  function sessionTimeLabel(item){const t=sessionTimeParts(item);return t.start+' – '+t.end}
 
+ /* ===== F2S break tags ===== */
+ function brkGet(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}}
+ function brkPut(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}
+ function brkTags(){var t=brkGet('f2s_break_tags',null);return Array.isArray(t)?t:['Namaj','Class','Meals','Call','Rest']}
+ /* Automatic, stable colour per break tag: every tag gets its own colour (never shared) and keeps it across sessions. */
+ var BRK_PAL=['#D9A755','#6fd0c0','#e47c80','#a99bdb','#87c98d','#87b4e0','#f3dc70','#d9866f','#c98bd0','#6fb7a0','#e59bb8','#8fa0ff'];
+ function brkColor(name){var k=String(name==null?'':name).trim().toLowerCase();if(!k||k==='untagged')return '#9b9da5';var M=brkGet('f2s_break_tag_colors',null);if(!M||typeof M!=='object')M={};if(M[k])return M[k];var used=Object.keys(M).map(function(x){return M[x]}),c=BRK_PAL.filter(function(x){return used.indexOf(x)<0})[0];if(!c){var h=Math.round((used.length*137.508)%360);c='hsl('+h+' 62% 66%)'}M[k]=c;brkPut('f2s_break_tag_colors',M);return c}
+ function brkColorMove(a,b){var x=String(a||'').trim().toLowerCase(),y=String(b||'').trim().toLowerCase(),M=brkGet('f2s_break_tag_colors',null);if(!M||!x||!y||x===y||!M[x]||M[y])return;M[y]=M[x];delete M[x];brkPut('f2s_break_tag_colors',M)}
+ function brkClose(){document.getElementById('f2sBrk')?.remove()}
+ function brkBegin(){brkPut('f2s_break_pending',{start:Date.now(),tag:''});setTimeout(function(){if(window.__f2sPrayerActivityActive)return brkPut('f2s_break_pending',null);if(!running&&brkGet('f2s_break_pending',null))brkOpen(false)},60)}
+ function brkEnd(){brkClose();var p=brkGet('f2s_break_pending',null);if(!p)return;brkPut('f2s_break_pending',null);var now=Date.now(),sec=Math.floor((now-p.start)/1000);if(p.tag===null||sec<5)return;var d=new Date(p.start),z=n=>String(n).padStart(2,'0');data.breaks.push({subject:p.tag||'Untagged',seconds:sec,date:d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate()),at:now,startedAt:p.start});save()}
+ function brkOpen(edit){brkClose();var o=document.createElement('div');o.id='f2sBrk';var t=brkTags(),e=escapeHtml;
+  o.innerHTML='<div class="bk" role="dialog" aria-modal="true"><div class="bk-grab"></div><h3>'+(edit?'Manage break tags':'What’s this break for?')+'</h3><p class="bk-sub">'+(edit?'Add, rename or reorder your tags.':'Choose a tag to keep your break report accurate.')+'</p>'+(edit
+   ?t.map((x,i)=>'<div class="bk-r"><span style="--c:'+brkColor(x)+'"><i class="bk-dot"></i>#'+e(x)+'</span><button data-a="up" data-i="'+i+'" aria-label="Move up">↑</button><button data-a="down" data-i="'+i+'" aria-label="Move down">↓</button><button data-a="ren" data-i="'+i+'" aria-label="Rename">✎</button><button data-a="del" data-i="'+i+'">Delete</button></div>').join('')+'<div class="bk-r"><input maxlength="24" placeholder="New tag name"><button data-a="add">Add</button></div><div class="bk-f"><button data-a="back">Done</button></div>'
+   :'<div class="bk-g">'+t.map((x,i)=>'<button data-a="pick" data-i="'+i+'" style="--c:'+brkColor(x)+'">#'+e(x)+'</button>').join('')+'</div><div class="bk-f"><button data-a="edit">Edit tags</button><button data-a="no">Don’t log</button></div>')+'</div>';
+  var ren=-1;
+  o.onclick=function(ev){var b=ev.target.closest('button');if(!b)return;var a=b.dataset.a,i=+b.dataset.i,L=brkTags(),p=brkGet('f2s_break_pending',null),inp=o.querySelector('input');
+   if(a==='pick'||a==='no'){if(p){p.tag=a==='no'?null:L[i];brkPut('f2s_break_pending',p)}return brkClose()}
+   if(a==='edit')return brkOpen(true);if(a==='back'){return p&&!running?brkOpen(false):brkClose()}
+   if(a==='ren'){ren=i;inp.value=L[i];o.querySelector('[data-a="add"]').textContent='Save';inp.focus();return}
+   if(a==='add'){var v=inp.value.trim().replace(/^#+/,'');if(!v||L.some((x,j)=>j!==ren&&x.toLowerCase()===v.toLowerCase()))return;if(ren<0)L.push(v);else{brkColorMove(L[ren],v);L[ren]=v}}
+   if(a==='del')L.splice(i,1);
+   if(a==='up'&&i>0)[L[i-1],L[i]]=[L[i],L[i-1]];
+   if(a==='down'&&i<L.length-1)[L[i+1],L[i]]=[L[i],L[i+1]];
+   brkPut('f2s_break_tags',L);brkOpen(true)};
+  (document.fullscreenElement||document.body).appendChild(o)}
+ function brkStats(day){var box=document.getElementById('f2ssBreakStats');if(!box)return;var r=box.dataset.r||'day';
+  var f=new Date(day+'T12:00:00');f.setDate(f.getDate()-6);var from=f.getFullYear()+'-'+String(f.getMonth()+1).padStart(2,'0')+'-'+String(f.getDate()).padStart(2,'0');
+  var m={},tot=0;(data.breaks||[]).forEach(b=>{if(!b||!(r==='all'||(r==='day'?b.date===day:b.date>=from&&b.date<=day)))return;var k=b.subject||'Untagged',s=Math.max(0,+b.seconds||0),x=m[k]||(m[k]={s:0,n:0});x.s+=s;x.n++;tot+=s});
+  var C=['#D9A755','#6fd0c0','#e47c80','#a99bdb','#87c98d','#87b4e0','#f3dc70','#d9866f','#9b9da5'],at=0;
+  var dur=s=>s<60?Math.floor(s)+'s':(s>=3600?Math.floor(s/3600)+'h ':'')+Math.floor(s%3600/60)+'m';
+  brkTags().forEach(function(t){brkColor(t)});
+  var rows=Object.entries(m).sort((a,b)=>b[1].s-a[1].s).map(([k,v],i)=>{var pc=tot?v.s/tot*100:0,c=brkColor(k),g=c+' '+at+'% '+(at+=pc)+'%';return {g,h:'<li><i style="background:'+c+'"></i><span style="color:'+c+'">#'+escapeHtml(k)+'<small>'+v.n+(v.n===1?' break':' breaks')+'</small></span><b>'+dur(v.s)+'</b><em>'+Math.round(pc)+'%</em><u><s style="width:'+pc+'%;background:'+c+'"></s></u></li>'}});
+  var html='<div class="f2ss-panel-head"><h3>Break breakdown</h3><button type="button" data-edit>Edit tags</button></div><div class="bk-seg">'+[['day','Day'],['week','7 days'],['all','All']].map(x=>'<button type="button" data-r="'+x[0]+'" aria-pressed="'+(r===x[0])+'">'+x[1]+'</button>').join('')+'</div>'+(tot?'<div class="bk-donut" style="background:conic-gradient('+rows.map(x=>x.g).join(',')+')"><p><b>'+dur(tot)+'</b>total break</p></div><ul>'+rows.map(x=>x.h).join('')+'</ul>':'<p class="bk-empty">No breaks logged for this period. Pause the timer and choose a tag to start tracking.</p>');
+  if(box._h!==html){box._h=html;box.innerHTML=html}
+  box.onclick=ev=>{var b=ev.target.closest('button');if(!b)return;if(b.dataset.r){box.dataset.r=b.dataset.r;brkStats(day)}else brkOpen(true)}}
+
  function current(){return elapsed+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0)}
  window.__f2sMainTimerState=()=>({running,seconds:current(),segment:running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0});
  window.__f2sTodayLastStop=()=>{let m=0;try{data.sessions.forEach(x=>{if(x&&x.date===today()){const a=Number(x.at)||0;if(a>m)m=a}});pausedSegs.forEach(g=>{const e=Number(g&&g.end)||0;if(e>m)m=e})}catch(_){}return m||null};
  /* Server total changed (e.g. after Stop): repaint so a paused timer never shows less than the group/server total. */
  window.addEventListener('f2s:server-timer-updated',()=>{try{render()}catch(_){}});
- window.__f2sMainTimerResume=(startMs)=>{if(running)return false;startMs=Number(startMs);if(!startMs||startMs>Date.now())return false;if(window.__f2sPrayerActivityActive)elgPrayerEnd();window.__f2sPrayerActivityActive=false;running=true;startedAt=startMs;tick=setInterval(render,500);window.__f2sGroupActivity?.('studying');render();window.__f2sPersistMainTimer?.();return true};
- function start(){if(running)return;if(current()<1&&window.__tsGate){window.__tsGate('start',startCore);return}startCore()}
- function startCore(){if(running)return;if(window.__f2sPrayerActivityActive){elgPrayerEnd();window.__f2sPrayerActivityActive=false;document.getElementById('f2ssPrayer')?.classList.remove('on')}running=true;startedAt=Date.now();try{window.__f2ssSubBegin&&window.__f2ssSubBegin()}catch(_){}tick=setInterval(render,500);window.__f2sGroupActivity?.('studying');render();window.__f2sPersistMainTimer?.()}
- function pause(){if(!running)return;try{window.__f2ssSubEnd&&window.__f2ssSubEnd()}catch(_){}window.__f2sLastStopAt=Date.now();{const _seg=Math.max(0,Math.floor((Date.now()-startedAt)/1000));if(_seg>=1)pausedSegs.push({start:startedAt,end:Date.now(),seconds:_seg,subject:activeTaskText||'Focused study',color:activeTaskColor||''})}window.__f2sPendingStopSec=(Number(window.__f2sPendingStopSec)||0)+Math.max(0,Math.floor((Date.now()-startedAt)/1000));elapsed=current();running=false;clearInterval(tick);window.__f2sGroupActivity?.('break');render();window.__f2sPersistMainTimer?.()}
- function reset(){pause();elapsed=0;pausedSegs=[];render();window.__f2sPersistMainTimer?.()}
+ window.__f2sMainTimerResume=(startMs)=>{if(running)return false;startMs=Number(startMs);if(!startMs||startMs>Date.now())return false;if(window.__f2sPrayerActivityActive)elgPrayerEnd();window.__f2sPrayerActivityActive=false;brkEnd();running=true;startedAt=startMs;tick=setInterval(render,500);window.__f2sGroupActivity?.('studying');render();window.__f2sPersistMainTimer?.();return true};
+ function start(){if(running)return;if(window.__tsGate){window.__tsGate(current()<1?'start':'break',startCore);return}startCore()}
+ function startCore(){if(running)return;if(window.__f2sPrayerActivityActive){elgPrayerEnd();window.__f2sPrayerActivityActive=false;document.getElementById('f2ssPrayer')?.classList.remove('on')}brkEnd();running=true;startedAt=Date.now();try{window.__f2ssSubBegin&&window.__f2ssSubBegin()}catch(_){}tick=setInterval(render,500);window.__f2sGroupActivity?.('studying');render();window.__f2sPersistMainTimer?.()}
+ function pause(){if(!running)return;try{window.__f2ssSubEnd&&window.__f2ssSubEnd()}catch(_){}window.__f2sLastStopAt=Date.now();{const _seg=Math.max(0,Math.floor((Date.now()-startedAt)/1000));if(_seg>=1)pausedSegs.push({start:startedAt,end:Date.now(),seconds:_seg,subject:activeTaskText||'Focused study',color:activeTaskColor||''})}window.__f2sPendingStopSec=(Number(window.__f2sPendingStopSec)||0)+Math.max(0,Math.floor((Date.now()-startedAt)/1000));elapsed=current();running=false;clearInterval(tick);window.__f2sGroupActivity?.('break');brkBegin();render();window.__f2sPersistMainTimer?.()}
+ function reset(){pause();brkEnd();elapsed=0;pausedSegs=[];render();window.__f2sPersistMainTimer?.()}
  function finish(){if(current()<1)return;if(window.__tsGate)window.__tsGate('stop',finishCore);else finishCore()}
- function finishCore(){const seconds=current();if(seconds<1)return;pause();const _sg=(pausedSegs||[]).map(g=>({start:g.start,end:g.end,seconds:g.seconds}));data.sessions.push({subject:activeTaskText||'Focused study',seconds,date:today(),at:Date.now(),...(_sg.length?{startedAt:Number(_sg[0].start)||undefined,maxSeg:_sg.reduce((a,g)=>Math.max(a,Number(g.seconds)||0),0),segs:_sg.slice(-50)}:{}),color:activeTaskColor||taskColorForSubject(activeTaskText,today())||''});save();elapsed=0;pausedSegs=[];activeTaskText='';activeTaskColor='';render();window.__f2sPersistMainTimer?.();toast('Study session saved on this device.')}
+ function finishCore(){const seconds=current();if(seconds<1)return;pause();brkEnd();const _sg=(pausedSegs||[]).map(g=>({start:g.start,end:g.end,seconds:g.seconds}));data.sessions.push({subject:activeTaskText||'Focused study',seconds,date:today(),at:Date.now(),...(_sg.length?{startedAt:Number(_sg[0].start)||undefined,maxSeg:_sg.reduce((a,g)=>Math.max(a,Number(g.seconds)||0),0),segs:_sg.slice(-50)}:{}),color:activeTaskColor||taskColorForSubject(activeTaskText,today())||''});save();elapsed=0;pausedSegs=[];activeTaskText='';activeTaskColor='';render();window.__f2sPersistMainTimer?.();toast('Study session saved on this device.')}
  /* ===== F2S sub task sheet: tap a sub task -> compact sheet (timer + edit) ===== */
  let ssPending=null,ssActive=null,ssCtx=null,ssEditorKind='',ssMenuOpen=false,ssConfirm=false;
  window.__f2ssSubBegin=()=>{ssActive=ssPending?{sub:ssPending.sub,since:Date.now()}:null;ssPending=null};
@@ -30160,7 +30334,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   document.addEventListener('visibilitychange',()=>{save2();if(!document.hidden)render()});
   window.addEventListener('pagehide',save2);
  })();
- $('f2ssStart').onclick=()=>{if(running){pause();window.__tsGate&&window.__tsGate('break')}else start()};$('f2ssPrayer').onclick=()=>{const on=!window.__f2sPrayerActivityActive;if(running)pause();if(on)window.__f2sPrayerStartedAt=Date.now();else elgPrayerEnd();window.__f2sPrayerActivityActive=on;window.__f2sBreakActivityActive=false;$('f2ssPrayer').classList.toggle('on',on);$('f2ssPrayer').setAttribute('aria-pressed',on?'true':'false');window.__f2sGroupActivity?.(on?'praying':'break');toast(on?'Prayer activity shared with your study group.':'Prayer activity stopped.')};$('f2ssFinish').onclick=finish;{const __rb=$('f2ssReset');if(__rb)__rb.onclick=reset}
+ $('f2ssStart').onclick=()=>{if(running){pause()}else start()};$('f2ssPrayer').onclick=()=>{const on=!window.__f2sPrayerActivityActive;if(running)pause();if(on)window.__f2sPrayerStartedAt=Date.now();else elgPrayerEnd();window.__f2sPrayerActivityActive=on;window.__f2sBreakActivityActive=false;$('f2ssPrayer').classList.toggle('on',on);$('f2ssPrayer').setAttribute('aria-pressed',on?'true':'false');window.__f2sGroupActivity?.(on?'praying':'break');toast(on?'Prayer activity shared with your study group.':'Prayer activity stopped.')};$('f2ssFinish').onclick=finish;{const __rb=$('f2ssReset');if(__rb)__rb.onclick=reset}
  const closePomo=()=> $('f2ssPomoModal').classList.remove('open');
  const openPomo=()=>{setDurationUI('focus',pomoSettings.focus);setDurationUI('break',pomoSettings.break);$('f2ssPomoModal').classList.add('open')};
  $('f2ssPomodoro').onclick=()=>{if(pomodoro){pomodoro=false;closePomo();}else{pomodoro=true;openPomo();}updatePomoLabel();render();};
@@ -30435,10 +30609,10 @@ window.f2ssSettings={rows:F2SS_SETTINGS,add(r){if(r&&r.id&&!F2SS_SETTINGS.some(x
  function dkSum(r){var out={},from=dkDay(new Date(Date.now()-6*864e5)),td=dkDay();Object.keys(DK.days).forEach(function(day){if(!(r==='all'||(r==='today'&&day===td)||(r==='week'&&day>=from)))return;var D=DK.days[day];for(var k in D)out[k]=(out[k]||0)+D[k]});return out}
  /* checklist stages: [key, count, optional] */
  var TG={start:{t:'Before you start',ar:'قبل البدء',go:'Start',items:[['bismillah',1],['zidni',1],['ishrah',1],['astaghfirullah',3]]},
-  break:{t:'Break time',ar:'استراحة',go:'Done',items:[['bihamdihi',10],['astaghfirullah',3],['hawqala',3]]},
+  break:{t:'Back from break',ar:'استراحة',go:'Start',items:[['astaghfirullah',3],['bihamdihi',3],['hawqala',3]]},
   stop:{t:'Before you finish',ar:'قبل الإنهاء',go:'Finish',items:[['alhamdulillah',1],['astaghfirullah',3],['kaffarah',1,1]]},
-  f2s:{t:'Alhamdulillah F2S done',ar:'الحمد لله',go:'Done',items:[['alhamdulillah',10],['durood',3],['astaghfirullah',3]]},
-  t5:{t:'Alhamdulillah T5 done',ar:'الحمد لله',go:'Done',items:[['alhamdulillah',33],['durood',10],['astaghfirullah',10]]}};
+  f2s:{t:'Alhamdulillah F2S done',ar:'الحمد لله',go:'Done',items:[['alhamdulillah',5],['durood',5],['astaghfirullah',5]]},
+  t5:{t:'Alhamdulillah T5 done',ar:'الحمد لله',go:'Done',items:[['alhamdulillah',10],['durood',10],['astaghfirullah',10]]}};
  var tgEl=null;
  function tgClose(){if(tgEl){tgEl.remove();tgEl=null}}
  window.__tsGate=function(stage,cb){
@@ -36777,14 +36951,40 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
     if (!IS_NATIVE) return;   /* browser preview: never block anything */
     var want = S.enabled && timerRunning() && ready();
     if (want && !nativeActive) {
-      nativeActive = true;
+      nativeActive = true; try { localStorage.setItem('f2s_aa_open', String(Date.now())); } catch (e) {}
       AB.start({ allowed: S.allowed.map(function (a) { return a.pkg; }), failsafeMinutes: 360 })
         .catch(function () { nativeActive = false; });
     } else if (!want && nativeActive) {
-      nativeActive = false;
+      nativeActive = false; try { aaCloseInterval(); } catch (e) {}
       AB.stop().catch(function () {});
     }
   }
+  /* ---------- Allowed-apps time: asked from the native plugin (real foreground time of apps in the allowed list, screen-off/lock excluded). ---------- */
+  var AAI = 'f2s_aa_intervals', AAO = 'f2s_aa_open', AAC = {}, AAT = {};
+  function aaDate(ms) { var d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function aaIntervals() { try { var a = JSON.parse(localStorage.getItem(AAI) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function aaCloseInterval() {
+    var o = 0; try { o = Number(localStorage.getItem(AAO)) || 0; localStorage.removeItem(AAO); } catch (e) {}
+    if (!o) return;
+    var a = aaIntervals(); a.push({ from: o, to: Date.now() });
+    try { localStorage.setItem(AAI, JSON.stringify(a.slice(-400))); } catch (e) {}
+  }
+  /* an interval left open (app was killed) is closed at most 6h after it started */
+  try { var _o = Number(localStorage.getItem(AAO)) || 0; if (_o && !nativeActive) { var _a = aaIntervals(); _a.push({ from: _o, to: Math.min(Date.now(), _o + 6 * 3600 * 1000) }); localStorage.setItem(AAI, JSON.stringify(_a.slice(-400))); localStorage.removeItem(AAO); } } catch (e) {}
+  window.__f2sAllowedAppSecs = function (date) { return Number(AAC[date]) || 0; };
+  window.__f2sAllowedAppRefresh = function (date, cb) {
+    if (!IS_NATIVE || !AB || typeof AB.getAllowedUsage !== 'function') return;
+    var now = Date.now(); if (AAT[date] && now - AAT[date] < 5000) return; AAT[date] = now;
+    var p = date.split('-'), d0 = new Date(+p[0], +p[1] - 1, +p[2]).getTime(), d1 = d0 + 86400000;
+    var iv = aaIntervals(), o = 0; try { o = Number(localStorage.getItem(AAO)) || 0; } catch (e) {}
+    if (o) iv = iv.concat([{ from: o, to: now }]);
+    iv = iv.map(function (x) { return { from: Math.max(x.from, d0), to: Math.min(x.to, d1) }; }).filter(function (x) { return x.to > x.from; });
+    var pk = S.allowed.map(function (a) { return a.pkg; });
+    if (!iv.length || !pk.length) { AAC[date] = 0; if (cb) cb(0); return; }
+    Promise.all(iv.map(function (x) { return AB.getAllowedUsage({ packages: pk, from: x.from, to: x.to }).then(function (r) { return Number(r && r.seconds) || 0; }).catch(function () { return 0; }); }))
+      .then(function (a) { var t = a.reduce(function (m, v) { return m + v; }, 0); AAC[date] = t; if (cb) cb(t); });
+  };
+
   setInterval(sync, 1000);
 
   /* Re-read permission state whenever the app comes back to the front (after Settings screens). */
@@ -38153,6 +38353,23 @@ new MutationObserver(sched).observe(document.documentElement,{childList:true,sub
   document.addEventListener('DOMContentLoaded',tick);
 })();
 </script>
+<script id="f2s-offline-study-fallback">
+/* If the main app (React from CDN) cannot load offline, still show the Study page (timer, tasks, planner) from the data saved on this device. */
+(function(){
+ function run(){
+  try{
+   if(window.React)return;
+   if(location.hash!=='#/study')history.replaceState(history.state,'','#/study');
+   window.__f2sCurrentPage='study';
+   document.body.classList.add('f2s-study-system-open');
+   var n=document.getElementById('f2sGlobalNav');if(n)n.querySelectorAll('[data-dest]').forEach(function(b){b.classList.toggle('active',b.dataset.dest==='study')});
+   window.__f2sStudyFallback=true;document.documentElement.classList.add('f2s-study-only');var sp=document.getElementById('f2sBootSplash');if(sp&&sp.parentNode)sp.parentNode.removeChild(sp);
+  }catch(e){}
+ }
+ window.addEventListener('load',function(){setTimeout(run,600);setTimeout(run,2500)});
+ window.addEventListener('popstate',function(){if(window.__f2sStudyFallback)setTimeout(run,0)});
+})();
+</script>
 </body>
 
 <style id="f2ss-time-picker-overflow-fix-v4">
@@ -38443,6 +38660,25 @@ body.f2s-home-drawer-open #f2sHomeDrawerShade{opacity:1;visibility:visible}
 html.f2s-offline #f2sInstallNudge{display:none!important}
 /* Offline mode: Study is the only page, so the Home drawer is unavailable. */
 html.f2s-offline body #f2sHomeEdgeHandle,html.f2s-offline body #f2sHomeDrawer,html.f2s-offline body #f2sHomeDrawerShade{display:none!important}
+/* Offline: Study is the only page, so hide the navigation to other tabs. It comes back the moment online mode is restored. */
+html.f2s-offline #f2sGlobalNav,html.f2s-offline #f2sMoreMenu,html.f2s-offline .mobile-nav-panel,
+html.f2s-study-only #f2sGlobalNav,html.f2s-study-only #f2sMoreMenu,html.f2s-study-only .mobile-nav-panel{display:none!important}
+html.f2s-offline #f2sDailyTeliOverlay,html.f2s-study-only #f2sDailyTeliOverlay{display:none!important}
+/* Offline: the nav is gone, so keep the add-task button clear of the Offline mode / Go online bar. */
+html.f2s-offline #f2sStudySystemPage .f2ss-tab-panel.active .f2ss-add-task-action{bottom:calc(104px + env(safe-area-inset-bottom))!important}
+html.f2s-offline #f2sStudySystemPage{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+html.f2s-offline .f2ss-floating-fab,html.f2s-offline #f2sStudySystemPage .f2ss-floating-fab{bottom:calc(104px + env(safe-area-inset-bottom))!important}
+/* Offline: hide EVERY navigation (mobile bottom bar, desktop top bar, More menu). Online mode removes this class, so all of it returns at once. */
+html.f2s-offline body #f2sGlobalNav,html.f2s-offline body .f2s-global-nav,html.f2s-offline body #f2sMoreMenu,html.f2s-offline body .f2s-more-menu,html.f2s-offline body .f2s-ch-primary-nav{display:none!important;visibility:hidden!important;pointer-events:none!important}
+html.f2s-offline{--f2s-tn-h:0px}
+html.f2s-offline body{padding-top:0!important}
+html.f2s-offline #f2sNetBar{bottom:calc(env(safe-area-inset-bottom,0px) + 14px)}
+@media(min-width:1000px){html.f2s-offline #f2sNetBar{bottom:22px}}
+/* Offline: no live room, so keep the tabs, the task list and the add button visible while the timer runs. */
+html.f2s-offline #f2sStudySystemPage.f2ss-running .f2ss-tabs{display:grid!important}
+html.f2s-offline #f2sStudySystemPage.f2ss-running .f2ss-tab-panel.active{display:block!important}
+html.f2s-offline #f2sStudySystemPage.f2ss-running .f2ss-note{display:block!important}
+html.f2s-offline body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:flex!important}
 </style>
 <div id="f2sHomeDrawerShade" aria-hidden="true"></div>
 <aside id="f2sHomeDrawer" aria-label="Home sidebar" aria-hidden="true">
@@ -39704,7 +39940,12 @@ html body #f2sEducationGroups{padding-bottom:56px!important}
  +'button svg{width:12px;height:12px;display:block;pointer-events:none}'
  +'#b{background:linear-gradient(145deg,#244a31,#14291b);border-color:#477454;color:#e0f0e3}#b:hover{background:linear-gradient(145deg,#2c5a3b,#183222)}'
  +'#b svg{fill:currentColor}.s svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}'
- +'.ip{display:none}.run .ip{display:block}.run .ic{display:none}';
+ +'.ip{display:none}.run .ip{display:block}.run .ic{display:none}'
+ +'.ex{display:none}.mini .ex{display:block}.mini .mn{display:none}'
+ +'.mini.w{flex-direction:row;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px}'
+ +'.mini .top,.mini #c,.mini #br,.mini #x,.mini #z,.mini.w>div:nth-child(3){display:none!important}'
+ +'.mini .mid{flex:1;align-items:flex-start;justify-content:center}.mini #t{font-size:24px}'
+ +'.mini .ctl{margin:0;gap:6px}.mini.run .mid:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:#5ee6a8}';
  var PLAY='<svg class="ic" viewBox="0 0 24 24"><path d="M8 5.6v12.8a1 1 0 0 0 1.52.85l10.2-6.4a1 1 0 0 0 0-1.7L9.52 4.75A1 1 0 0 0 8 5.6Z"/></svg>';
  var PAUSE='<svg class="ip" viewBox="0 0 24 24"><rect x="6.2" y="5" width="4.2" height="14" rx="1.4"/><rect x="13.6" y="5" width="4.2" height="14" rx="1.4"/></svg>';
  var HTML='<div class="w" id="w"><div class="top"><span class="k">Fajr to Success</span><span class="st"><i class="dot"></i><span id="s">Ready</span></span></div>'
@@ -39713,6 +39954,7 @@ html body #f2sEducationGroups{padding-bottom:56px!important}
  +'<div class="pw" id="pw"><div class="bar"><i id="pf"></i></div><div class="pr"><span class="pn" id="pn"></span><span class="pl" id="pl"></span></div></div></div>'
  +'<div class="ctl"><button class="s" id="x" type="button" title="Back to F2S" aria-label="Back to F2S"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8 8M10 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg></button>'
  +'<button id="b" type="button" aria-label="Start or pause">'+PLAY+PAUSE+'</button>'
+ +'<button class="s" id="m" type="button" title="Minimize" aria-label="Minimize"><svg class="mn" viewBox="0 0 24 24"><path d="M5 12h14"/></svg><svg class="ex" viewBox="0 0 24 24"><path d="M5 9V5h4M19 9V5h-4M5 15v4h4M19 15v4h-4"/></svg></button>'
  +'<button class="s" id="z" type="button" title="Close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>';
 
  function prayer(){
@@ -39768,6 +40010,12 @@ html body #f2sEducationGroups{padding-bottom:56px!important}
   d.getElementById('b').addEventListener('click',toggle);
   d.getElementById('x').addEventListener('click',function(){try{window.focus()}catch(e){}pipWin&&pipWin.close()});
   d.getElementById('z').addEventListener('click',function(){pipWin&&pipWin.close()});
+  function fit(){try{var w=d.getElementById('w'),mi=w.classList.contains('mini'),bw=mi?210:270,bh=mi?64:178,iw=pipWin.innerWidth,ih=pipWin.innerHeight;if(!iw||!ih)return;var k=Math.max(.6,Math.min(2.4,Math.min(iw/bw,ih/bh)));w.style.width=(iw/k)+'px';w.style.height=(ih/k)+'px';w.style.transform='scale('+k+')';w.style.transformOrigin='0 0'}catch(e){}}
+  pipWin.addEventListener('resize',fit);
+  function setMini(on){var w=d.getElementById('w');w.classList.toggle('mini',on);fit();var m=d.getElementById('m');m.title=on?'Expand':'Minimize';m.setAttribute('aria-label',m.title);try{localStorage.setItem('f2s_pip_mini',on?'1':'')}catch(e){}try{var W=on?210:270,H=on?64:178;pipWin.resizeBy(W-pipWin.innerWidth,H-pipWin.innerHeight);setTimeout(function(){try{pipWin.resizeBy(W-pipWin.innerWidth,H-pipWin.innerHeight)}catch(e){}},120)}catch(e){}}
+  d.getElementById('m').addEventListener('click',function(){setMini(!d.getElementById('w').classList.contains('mini'))});
+  try{if(localStorage.getItem('f2s_pip_mini')==='1')setMini(true)}catch(e){}
+  fit();
   d.addEventListener('keydown',function(e){if(e.code==='Space'){e.preventDefault();toggle()}});
   pipWin.addEventListener('pagehide',stop);
   var t=$('f2ssTimer');
