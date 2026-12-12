@@ -98,7 +98,7 @@
   if(mine(b2)&&Array.isArray(b2.sessions)&&b2.sessions.length){
    var dd={};[(c2.deletedSessions||[]),(b2.deletedSessions||[])].forEach(function(a){a.forEach(function(x){dd[String(x)]=1})});
    var cs=Array.isArray(c2.sessions)?c2.sessions:[],have2={};cs.forEach(function(x){have2[sk(x)]=1});
-   var add=b2.sessions.filter(function(x){return x&&!have2[sk(x)]&&!(x.at&&dd[String(x.at)])});
+   var add=b2.sessions.filter(function(x){return x&&!have2[sk(x)]&&!(x.at&&dd[String(x.at)])&&!(x.pid&&(dd['pid:'+x.pid]||cs.some(function(y){return y&&y.pid===x.pid})))&&!(c2.clearedUpTo&&Number(x.at)<=Number(c2.clearedUpTo[x.date]))});
    if(add.length){c2.sessions=cs.concat(add);rawSet.call(LS,KEY,JSON.stringify(c2))}}
  }catch(e){}
  /* 2) mirror every write of the study data (before the write, so it survives a full-storage failure) */
@@ -108,7 +108,7 @@
  };
  var rawRemove=Storage.prototype.removeItem;
  /* OWNER FIX: called on account switch - drops every local safety copy of the previous account */
- window.__f2sVaultWipe=function(){pend=null;clearTimeout(pt);['__f2s_vault_v1','__f2s_tasks_bak_v2','__f2s_sessions_bak_v1','__f2s_timer_bak_v1','__hw_total_v1','f2s_srv_today_rpc_cache','f2s_srv_set_pending_rpc_cache'].forEach(function(k){try{rawRemove.call(LS,k)}catch(e){}});try{indexedDB.deleteDatabase(DBN)}catch(e){}};
+ window.__f2sVaultWipe=function(){pend=null;clearTimeout(pt);['__f2s_vault_v1','__f2s_tasks_bak_v2','__f2s_sessions_bak_v1','__f2s_timer_bak_v1','__hw_total_v1','f2s_srv_today_rpc_cache_v2','f2s_srv_set_pending_rpc_cache'].forEach(function(k){try{rawRemove.call(LS,k)}catch(e){}});try{indexedDB.deleteDatabase(DBN)}catch(e){}};
  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'){clearTimeout(pt);flushIdb()}});
  window.addEventListener('pagehide',function(){clearTimeout(pt);flushIdb()});
  /* 3) async restore from IndexedDB (in case localStorage itself was cleared by the browser/WebView) */
@@ -14552,7 +14552,7 @@ body.f2s-challenge-open{overflow:hidden}body.f2s-challenge-open #root{visibility
 
 async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap"><div class="f2s-ch-top"><div class="f2s-ch-brand"><div class="f2s-ch-mark f2s-shared-brand-mark"><img decoding="async" src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><b>FAJR TO SUCCESS</b><small>SECURE PASSWORD RECOVERY</small></div></div></div><section class="f2s-ch-login"><div class="f2s-ch-kicker">PASSWORD RESET</div><h1>Choose a new password</h1><p>Enter a new password for your F2Sian account. Open this page from the secure reset link sent to your Gmail.</p><form id="chRecoveryForm" class="f2s-ch-login-form"><label class="f2s-ch-field">New password<input name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label><label class="f2s-ch-field">Confirm new password<input name="confirm" type="password" minlength="8" autocomplete="new-password" required placeholder="Re-enter password"></label><button class="f2s-ch-btn primary" type="submit">Save new password →</button></form><p id="chRecoveryStatus" class="f2s-ch-note" role="status"></p></section></div>`; $('chRecoveryForm').onsubmit=async e=>{e.preventDefault();const d=new FormData(e.currentTarget),pw=String(d.get('password')||''),confirmPw=String(d.get('confirm')||''),out=$('chRecoveryStatus');if(pw.length<8){out.textContent='Use at least 8 characters.';return}if(pw!==confirmPw){out.textContent='Passwords do not match.';return}const btn=e.currentTarget.querySelector('button[type=submit]');btn.disabled=true;try{const q=await window.f2sSupabase.auth.updateUser({password:pw});if(q.error)throw q.error;out.textContent='Password updated successfully. You can now use your new password to sign in.';setTimeout(async()=>{await window.f2sSupabase.auth.signOut();authMode='signin';renderLogin()},1200)}catch(err){out.textContent='Password update failed: '+(err.message||err)}finally{btn.disabled=false}}}
  async function fetchMemberProfile(){if(!window.f2sSupabase)return null;const {data:{user}}=await window.f2sSupabase.auth.getUser();authUser=user||null;if(!authUser)return null;let q=await window.f2sSupabase.from('f2s_member_profiles').select('user_id,display_name,full_name,group_name,f2s_id,verified,created_at,updated_at,bio,institution,subject,bio_public,institution_public,subject_public').eq('user_id',authUser.id).maybeSingle();if(q.error&&/bio|institution|subject/i.test(String(q.error.message||'')))q=await window.f2sSupabase.from('f2s_member_profiles').select('user_id,display_name,full_name,group_name,f2s_id,verified,created_at,updated_at').eq('user_id',authUser.id).maybeSingle();if(q.error)throw q.error;memberProfile=q.data||null;if(memberProfile){try{localStorage.setItem('f2s_net_mode_profile',JSON.stringify(memberProfile))}catch(e){}state.profile={name:memberProfile.display_name||'',fullName:memberProfile.full_name||'',id:memberProfile.f2s_id||'',group:memberProfile.group_name||'F2sians'};state.loggedIn=true;save()}else{/* Preserve the current local profile/session UI during a transient or mismatched profile lookup; do not force the onboarding screen here. */if(authUser){state.loggedIn=!!state.loggedIn;}}return memberProfile}
- async function f2sLogoutAccount(){if(!await f2sConfirm('Log out of your F2S account on this device? You can sign in again with your registered email and password.'))return;window.__f2sGuardOff=Date.now()+20000;try{if(window.f2sSupabase?.auth){const r=await window.f2sSupabase.auth.signOut({scope:'local'});if(r.error)throw r.error}}catch(err){toast('Logout failed: '+(err.message||err));return}try{localStorage.removeItem('f2s_net_mode_profile');localStorage.removeItem('f2s_challenge_session_synced')}catch(e){}memberProfile=null;authUser=null;state={...defaultState,profile:{...defaultState.profile},days:{},challenges:[{id:'current-default',kind:'current',...defaultState.challenge},{id:'gold-default',kind:'locked',...defaultState.challenge2,unlockStreak:15}],challengeRecords:{},joinedChallengeIds:[],activeChallengeId:null};save();try{feedProfile=null;feedUserId=null;feedLastSync=0}catch(e){}shell.classList.remove('show');document.body.classList.remove('f2s-challenge-open');history.pushState({f2sType:'page',f2sPage:'home'},'','#/home');window.__f2sCurrentPage='home';window.dispatchEvent(new PopStateEvent('popstate',{state:{f2sType:'page',f2sPage:'home'}}));updateNav();toast('You have been logged out.');}
+ async function f2sLogoutAccount(){if(!await f2sConfirm('Log out of your F2S account on this device? You can sign in again with your registered email and password.'))return;window.__f2sGuardOff=Date.now()+20000;try{await Promise.race([Promise.resolve(window.__f2sServerFlushNow&&window.__f2sServerFlushNow()),new Promise(r=>setTimeout(r,6000))])}catch(e){}try{if(window.f2sSupabase?.auth){const r=await window.f2sSupabase.auth.signOut({scope:'local'});if(r.error)throw r.error}}catch(err){toast('Logout failed: '+(err.message||err));return}try{localStorage.removeItem('f2s_net_mode_profile');localStorage.removeItem('f2s_challenge_session_synced')}catch(e){}memberProfile=null;authUser=null;state={...defaultState,profile:{...defaultState.profile},days:{},challenges:[{id:'current-default',kind:'current',...defaultState.challenge},{id:'gold-default',kind:'locked',...defaultState.challenge2,unlockStreak:15}],challengeRecords:{},joinedChallengeIds:[],activeChallengeId:null};save();try{feedProfile=null;feedUserId=null;feedLastSync=0}catch(e){}shell.classList.remove('show');document.body.classList.remove('f2s-challenge-open');history.pushState({f2sType:'page',f2sPage:'home'},'','#/home');window.__f2sCurrentPage='home';window.dispatchEvent(new PopStateEvent('popstate',{state:{f2sType:'page',f2sPage:'home'}}));updateNav();toast('You have been logged out.');}
  window.f2sLogoutAccount=f2sLogoutAccount;
 
  /* ---- Google login (web redirect, or system browser + custom scheme in the APK) ---- */
@@ -16480,9 +16480,130 @@ May Allah make this journey beneficial for both of us. Please remember me in you
   const writePending=()=>{try{if(dirty.size)originalSet.call(localStorage,PENDING_KEY,JSON.stringify([...dirty]));else originalRemove.call(localStorage,PENDING_KEY)}catch(e){}};
   function isCloudKey(key){ return typeof key === 'string' && CLOUD_KEYS.test(key) && !NEVER_SYNC.test(key); }
   function parseValue(raw){ try { return JSON.parse(raw); } catch (_) { return raw; } }
+  /* STUDY SYNC FIX: the study key is merged with the cloud copy (never overwritten), so a stale device can no longer wipe another device's
+     sessions (per-task time) or bring back sessions that were deleted elsewhere. */
+  const STUDY_KEY='f2s_study_system_v1';
+  const arr=a=>Array.isArray(a)?a:[];
+  const uniq=(a,b)=>[...new Set([...arr(a),...arr(b)])];
+  function mergeStudyValues(cloudV,localV){
+    const val=cloudV,loc=localV;
+    if(!val||typeof val!=='object') return loc;
+    if(!loc||typeof loc!=='object') return val;
+    const kf=x=>(x&&x.at)?'at:'+x.at:JSON.stringify(x);
+    const un=(a,b)=>{const m=new Map();[...arr(a),...arr(b)].forEach(x=>{const k=kf(x),c=m.get(k);if(!c||(+x._e||0)>(+c._e||0))m.set(k,x)});return [...m.values()]};
+    const tk=t=>[t&&t.text,t&&t.date,t&&t.repeatGroup||''].join('|');
+    const tombOf=o=>{const m={};arr(o&&o.deletedTasks).forEach(k=>{m[k]=0});const a=(o&&o.deletedTasksAt)||{};Object.keys(a).forEach(k=>{m[k]=Math.max(m[k]||0,Number(a[k])||0)});return m};
+    const dTm=tombOf(val),tB=tombOf(loc);Object.keys(tB).forEach(k=>{dTm[k]=(k in dTm)?Math.max(dTm[k],tB[k]):tB[k]});
+    const locKeys=new Set(arr(loc.tasks).filter(Boolean).map(tk));
+    const keep=t=>{const k=tk(t);if(!(k in dTm))return true;const ts=dTm[k];if(ts>0)return (+t._u||0)>ts;return locKeys.has(k)};
+    const tm=new Map();arr(val.tasks).forEach(t=>{if(t)tm.set(tk(t),t)});arr(loc.tasks).forEach(t=>{if(!t)return;const k=tk(t),c=tm.get(k);if(!c||(+t._u||0)>=(+c._u||0))tm.set(k,t)});
+    const dS=uniq(val.deletedSessions,loc.deletedSessions),dB=uniq(val.deletedBreaks,loc.deletedBreaks),dP=uniq(val.deletedPrayers,loc.deletedPrayers);
+    const sS=new Set(dS.map(String)),sB=new Set(dB.map(String)),sP=new Set(dP.map(String));
+    const clr=Object.assign({},val.clearedUpTo||{});Object.keys(loc.clearedUpTo||{}).forEach(k=>{clr[k]=Math.max(Number(clr[k])||0,Number(loc.clearedUpTo[k])||0)});
+    const okS=x=>!(x&&((x.at&&sS.has(String(x.at)))||(x.pid&&sS.has('pid:'+x.pid))||(clr[x.date]&&Number(x.at)<=Number(clr[x.date])&&!((+x._e||0)>Number(clr[x.date])))));
+    const collapse=a=>{const m=new Map(),out=[];a.forEach(x=>{if(x&&x.pid){const k=String(x.pid),c=m.get(k);if(!c){m.set(k,x);out.push(x)}else if(((+x._e||0)-(+c._e||0)||(Number(x.seconds)||0)-(Number(c.seconds)||0))>0){out[out.indexOf(c)]=x;m.set(k,x)}}else out.push(x)});return out};
+    return {...val,...loc,
+      sessions:collapse(un(arr(val.sessions).filter(okS),arr(loc.sessions).filter(okS))),
+      breaks:un(val.breaks,loc.breaks).filter(x=>!(x&&x.at&&sB.has(String(x.at)))),
+      prayers:un(val.prayers,loc.prayers).filter(x=>!(x&&x.at&&sP.has(String(x.at)))),
+      tasks:[...tm.values()].filter(keep),
+      deletedSessions:dS,deletedBreaks:dB,deletedPrayers:dP,
+      adjustAt:Math.max(Number(val.adjustAt)||0,Number(loc.adjustAt)||0),
+      clearedUpTo:(()=>{const o=Object.assign({},val.clearedUpTo||{});Object.keys(loc.clearedUpTo||{}).forEach(k=>{o[k]=Math.max(Number(o[k])||0,Number(loc.clearedUpTo[k])||0)});return o})(),
+      deletedTasks:Object.keys(dTm),
+      deletedTasksAt:Object.fromEntries(Object.entries(dTm).filter(e=>e[1]>0))};
+  }
+  function studySig(o){
+    if(!o||typeof o!=='object') return '';
+    const u=arr(o.tasks).reduce((a,t)=>a+(+(t&&t._u)||0),0);
+    return [arr(o.sessions).length,arr(o.breaks).length,arr(o.prayers).length,arr(o.tasks).length,u,arr(o.deletedSessions).length,arr(o.deletedBreaks).length,arr(o.deletedPrayers).length,arr(o.deletedTasks).length,Number(o.adjustAt)||0,Object.keys(o.clearedUpTo||{}).length,[...arr(o.sessions),...arr(o.breaks),...arr(o.prayers)].reduce((a,x)=>a+(+(x&&x._e)||0),0)].join('/');
+  }
+  const TIMER_KEY='f2s_main_timer_v2';
+  let lastPull=0,pulling=false,pullAgain=false;
+  let inFlight=null;
+  const limit=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),ms))]);
+  function pullStudy(force){ const p=pullStudyRun(force); if(pulling&&!inFlight){inFlight=p;p.finally(()=>{inFlight=null})} return p; }
+  async function pullStudyRun(force){
+    if(!client||!userId||!ready||restoring) return false;
+    if(pulling){ if(force) pullAgain=true; return inFlight||false; }
+    if(window.f2sNet&&window.f2sNet.offline) return false;
+    if(!navigator.onLine) return false;
+    if(!force&&Date.now()-lastPull<1500) return false;
+    pulling=true;lastPull=Date.now();
+    let changed=false;
+    try{
+      const q=await limit(client.from('f2s_user_state').select('state_key,state_value').eq('user_id',userId).in('state_key',[STUDY_KEY,TIMER_KEY]),8000);
+      if(q.error||!Array.isArray(q.data)) return false;
+      const rowOf=k=>{const r=q.data.find(x=>x&&x.state_key===k);return r&&r.state_value&&typeof r.state_value==='object'?r.state_value:null};
+      const sv=rowOf(STUDY_KEY),tv=rowOf(TIMER_KEY);
+      /* Order matters: take over the newer timer state FIRST, then merge the sessions. If a session finished elsewhere arrived first, the still-running local timer would be counted on top of it for a moment and the 'never goes down' total would keep that extra time. */
+      if(tv&&window.__f2sTimerAdopt&&(Number(tv.rev)||0)>(Number(window.__f2sTimerRev&&window.__f2sTimerRev())||0)){
+        if(window.__f2sTimerAdopt(tv)) changed=true;
+      }
+      if(sv){
+        const loc=parseValue(localStorage.getItem(STUDY_KEY));
+        const merged=mergeStudyValues(sv,loc);
+        if(studySig(merged)!==studySig(loc)){
+          originalSet.call(localStorage,STUDY_KEY,JSON.stringify(merged));
+          window.dispatchEvent(new CustomEvent('f2s:study-merged'));changed=true;
+        }
+      }
+      /* both device views are now the same: re-read the server total and reset the high-water mark from it, so no transient number can stay on screen */
+      if(changed) [60,2500].forEach(ms=>setTimeout(()=>{try{window.__f2sServerRebase&&window.__f2sServerRebase()}catch(_){}},ms));
+      return changed;
+    }catch(e){return false}
+    finally{pulling=false; if(pullAgain){pullAgain=false;setTimeout(()=>pullStudy(true),0)}}
+  }
+  window.__f2sPullStudy=pullStudy;
+  window.__f2sPushStudyNow=async function(){
+    if(!client||!userId||!ready||(window.f2sNet&&window.f2sNet.offline)||!navigator.onLine)return false;
+    try{dirty.delete(STUDY_KEY);await limit(upsertKey(STUDY_KEY),8000);writePending();sendPing();return true}
+    catch(e){dirty.add(STUDY_KEY);writePending();clearTimeout(timer);timer=setTimeout(flush,3000);return false}
+  };
+  /* Instant sync: a tiny 'something changed' ping (no data) goes to the user's other devices over a Realtime broadcast channel; they pull right away. Polling stays as the fallback. */
+  let bc=null,bcUser=null,bcReady=false;
+  let pingQueued=false;
+  function sendPing(){ if(!(bc&&bcReady)){pingQueued=true;openPing();return} try{ bc.send({type:'broadcast',event:'dirty',payload:{t:Date.now()}}); }catch(e){} }
+  function openPing(){
+    try{
+      if(!client||!userId||typeof client.channel!=='function') return;
+      if(bc&&bcUser===userId&&bc.state!=='closed'&&bc.state!=='errored') return;
+      if(bc){ try{client.removeChannel(bc)}catch(e){} bc=null; bcReady=false; }
+      bcUser=userId;
+      bc=client.channel('f2s-sync:'+userId,{config:{broadcast:{self:false}}});
+      bc.on('broadcast',{event:'dirty'},()=>{ pullStudy(true); });
+      const me=bc;
+      me.subscribe(st=>{ if(me!==bc) return; bcReady=(st==='SUBSCRIBED'); if(bcReady&&pingQueued){pingQueued=false;sendPing()} if(st==='CHANNEL_ERROR'||st==='TIMED_OUT'||st==='CLOSED'){ const dead=bc; bc=null; bcReady=false; try{client.removeChannel(dead)}catch(e){} setTimeout(openPing,2500); } });
+    }catch(e){ bc=null; bcReady=false; }
+  }
+  window.__f2sOpenPing=openPing;
   async function upsertKey(key){
     if(!client || !userId || !isCloudKey(key) || restoring) return;
-    const raw = localStorage.getItem(key);
+    let raw = localStorage.getItem(key);
+    if(raw !== null && key===TIMER_KEY && !(Date.now()-(Number(window.__f2sTimerActionAt)||0)<4000)){
+      /* never overwrite a NEWER timer state from another device with this device's older one: adopt it instead */
+      try{
+        const cur=await client.from('f2s_user_state').select('state_value').eq('user_id',userId).eq('state_key',key).maybeSingle();
+        const cv=!cur.error&&cur.data&&cur.data.state_value;const lv=parseValue(raw);
+        if(cv&&typeof cv==='object'&&lv&&typeof lv==='object'&&(Number(cv.rev)||0)>(Number(lv.rev)||0)){
+          setTimeout(()=>{pullStudy(true)},0);
+          return;
+        }
+      }catch(e){/* cloud read failed: push local */}
+    }
+    if(raw !== null && key===STUDY_KEY){
+      try{
+        const cur=await client.from('f2s_user_state').select('state_value').eq('user_id',userId).eq('state_key',key).maybeSingle();
+        if(!cur.error&&cur.data&&cur.data.state_value&&typeof cur.data.state_value==='object'){
+          const loc=parseValue(raw),merged=mergeStudyValues(cur.data.state_value,loc);
+          if(studySig(merged)!==studySig(loc)){
+            raw=JSON.stringify(merged);
+            originalSet.call(localStorage,key,raw);
+            try{window.dispatchEvent(new CustomEvent('f2s:study-merged'))}catch(_){}
+          }
+        }
+      }catch(e){/* cloud read failed: fall back to pushing the local copy */}
+    }
     if(raw === null){
       const del = await client.from('f2s_user_state').delete().eq('user_id',userId).eq('state_key',key);
       if(del.error) throw del.error;
@@ -16510,7 +16631,8 @@ May Allah make this journey beneficial for both of us. Please remember me in you
         say('error','Sync temporarily unavailable','Your changes are saved on this device. Try again when you are connected.');
         clearTimeout(timer); timer=setTimeout(flush,8000);
       } else say('ok','All changes saved','Your progress is saved and up to date.');
-    } finally { syncing = false; }
+      if(keys.some(k=>k===STUDY_KEY||k===TIMER_KEY)&&!failed.some(k=>k===STUDY_KEY||k===TIMER_KEY)) sendPing();
+    } finally { syncing = false; if(dirty.size&&!(window.f2sNet&&window.f2sNet.offline)){ clearTimeout(timer); timer=setTimeout(flush,300); } }
   }
   let lastMainSig = null;
   function mainSig(raw){ try{ const o=JSON.parse(raw); delete o.seen; return JSON.stringify(o); }catch(e){ return raw; } }
@@ -16518,7 +16640,28 @@ May Allah make this journey beneficial for both of us. Please remember me in you
     if(!isCloudKey(key)) return;
     if(key==='f2s_main_timer_v2'){ const sig=mainSig(localStorage.getItem(key)); if(sig===lastMainSig) return; lastMainSig=sig; }
     if(!userId){ say('local','Saved on this device','Sign in to keep your progress available across devices.'); return; }
-    dirty.add(key); writePending(); clearTimeout(timer); timer=setTimeout(flush,1500);
+    dirty.add(key); writePending();
+    if(key===TIMER_KEY && ready){ flushTimerNow(); return; }
+    clearTimeout(timer); timer=setTimeout(flush,(dirty.has(STUDY_KEY)||dirty.has(TIMER_KEY))?250:1500);
+  }
+  /* The timer (start / pause / finish) is sent at once, on its own, without waiting behind other keys: one request, then a ping. */
+  let timerBusy=false,timerAgain=false;
+  async function flushTimerNow(){
+    if(timerBusy){ timerAgain=true; return; }
+    if(!client||!userId||!ready||(window.f2sNet&&window.f2sNet.offline)) return;
+    timerBusy=true;
+    try{
+      dirty.delete(TIMER_KEY);
+      await limit(upsertKey(TIMER_KEY),8000);
+      writePending();
+      sendPing();
+    }catch(e){
+      dirty.add(TIMER_KEY); writePending();
+      clearTimeout(timer); timer=setTimeout(flush,3000);
+    }finally{
+      timerBusy=false;
+      if(timerAgain){ timerAgain=false; flushTimerNow(); }
+    }
   }
   async function connectSession(session){
     const nextUser = session && session.user ? session.user.id : null;
@@ -16590,6 +16733,7 @@ May Allah make this journey beneficial for both of us. Please remember me in you
               dirtyAfterMerge.push(row.state_key);
             }
           }
+          if(row.state_key===STUDY_KEY) val=mergeStudyValues(row.state_value,val);
           localStorage.setItem(row.state_key,JSON.stringify(val));
         }catch(e){}
       });
@@ -16604,6 +16748,7 @@ May Allah make this journey beneficial for both of us. Please remember me in you
       dirtyAfterMerge.forEach(k=>dirty.add(k));
       pendingKeys.forEach(k=>{if(isCloudKey(k))dirty.add(k)});
       ready=true;
+      try{openPing()}catch(_){}
       if(dirty.size) await flush();
       else say('ok','F2S Cloud · Connected','Your Supabase data is loaded.');
       window.__f2sCloudReadyFired=true;
@@ -16629,6 +16774,10 @@ May Allah make this journey beneficial for both of us. Please remember me in you
     if(this===window.localStorage) schedule(String(key));
   };
   window.addEventListener('storage',e=>{ if(e.storageArea===localStorage && isCloudKey(e.key)) schedule(e.key); });
+  setInterval(()=>{if(!document.hidden)pullStudy(false)},2000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){ try{openPing()}catch(e){} pullStudy(true)}});
+  window.addEventListener('focus',()=>{pullStudy(false)});
+  window.addEventListener('online',()=>{setTimeout(()=>{try{openPing()}catch(e){} pullStudy(true)},800)});
   function boot(){
     client=window.f2sSupabase;
     if(!client || !client.auth){
@@ -29555,6 +29704,10 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  let pomoSettings={focus:3000,break:600}; try{const savedPomo=JSON.parse(localStorage.getItem('f2s_study_pomodoro_settings')||'{}');pomoSettings={focus:Number(savedPomo.focusSeconds??(Number(savedPomo.focus||50)*60)),break:Number(savedPomo.breakSeconds??(Number(savedPomo.break||10)*60))}}catch(e){}
  const updatePomoLabel=()=>{const b=$('f2ssPomodoro');b.setAttribute('aria-pressed',String(pomodoro));};
  try{data={...data,...JSON.parse(localStorage.getItem(KEY)||'{}')};if(!Array.isArray(data.plans))data.plans=[];if(!Array.isArray(data.tasks))data.tasks=[];if(!Array.isArray(data.sessions))data.sessions=[];if(!Array.isArray(data.breaks))data.breaks=[];if(!Array.isArray(data.prayers))data.prayers=[];if(!Array.isArray(data.deletedBreaks))data.deletedBreaks=[];if(!Array.isArray(data.deletedPrayers))data.deletedPrayers=[];/* Migrate older Planner entries into the shared task list so they appear in To-Do and Timer too. */data.plans.forEach(p=>{if(p.date&&p.text&&!data.tasks.some(t=>t.date===p.date&&t.text===p.text&&t.source==='planner'))data.tasks.push({text:p.text,done:false,subTasks:[],date:p.date,source:'planner'})});data.plans=[];}catch(e){}
+ let pendingPid='';const newPid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);const ensurePid=()=>{if(!pendingPid)pendingPid=newPid()};
+ /* A finished session keeps the id of the pending session it came from, so the same study can never be counted twice when two devices finish it. */
+ const pidDead=(x,dead)=>!!(x&&x.pid&&dead.has('pid:'+x.pid));
+ const collapsePid=a=>{const m=new Map(),out=[];(a||[]).forEach(x=>{if(x&&x.pid){const k=String(x.pid),c=m.get(k);if(!c){m.set(k,x);out.push(x)}else if(((+x._e||0)-(+c._e||0)||(Number(x.seconds)||0)-(Number(c.seconds)||0))>0){out[out.indexOf(c)]=x;m.set(k,x)}}else out.push(x)});return out};
  const tkey=t=>[t&&t.text,t&&t.date,t&&t.repeatGroup||''].join('|');
  let _prevTK=new Set((data.tasks||[]).map(tkey));
  const __sg=t=>JSON.stringify(t,(kk,v)=>kk==='_u'?undefined:v),__sig=new Map();(data.tasks||[]).forEach(t=>{if(t)__sig.set(tkey(t),__sg(t))});
@@ -29616,22 +29769,30 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
     Merge append-only logs (sessions/breaks) and check-ins instead of replacing them. */
  const mergeCloudState=()=>{try{
   let __t0=null;try{__t0=totalFor(x=>x.date===today())}catch(_){}
+  const __before=new Set((data.sessions||[]).map(x=>(x&&x.at)?'at:'+x.at:JSON.stringify(x)));
   const s=JSON.parse(localStorage.getItem(KEY)||'null');
-  if(s&&typeof s==='object'){
-   const keyOf=x=>(x&&x.at)?'at:'+x.at:JSON.stringify(x);
-   const mergeLog=(mine,theirs)=>{const m=new Map();(Array.isArray(mine)?mine:[]).forEach(x=>m.set(keyOf(x),x));(Array.isArray(theirs)?theirs:[]).forEach(x=>{const k=keyOf(x);if(!m.has(k))m.set(k,x)});return [...m.values()]};
+   const __adj0=Number(data.adjustAt)||0;let __adjNew=false;
+   if(s&&typeof s==='object'){
+    {const a=Number(s.adjustAt)||0;if(a>__adj0){data.adjustAt=a;__adjNew=true}const cu=Object.assign({},data.clearedUpTo||{});Object.keys(s.clearedUpTo||{}).forEach(k=>{cu[k]=Math.max(Number(cu[k])||0,Number(s.clearedUpTo[k])||0)});data.clearedUpTo=cu}
+    const keyOf=x=>(x&&x.at)?'at:'+x.at:JSON.stringify(x);
+   const mergeLog=(mine,theirs)=>{const m=new Map();(Array.isArray(mine)?mine:[]).forEach(x=>m.set(keyOf(x),x));(Array.isArray(theirs)?theirs:[]).forEach(x=>{const k=keyOf(x),c=m.get(k);if(!c||(+x._e||0)>(+c._e||0))m.set(k,x)});return [...m.values()]};
    data.deletedSessions=[...new Set([...(data.deletedSessions||[]),...(Array.isArray(s.deletedSessions)?s.deletedSessions:[])])];
    const dead=new Set(data.deletedSessions.map(String));
-   data.sessions=mergeLog(data.sessions,s.sessions).filter(x=>!(x&&x.at&&dead.has(String(x.at))));
+   data.sessions=collapsePid(mergeLog(data.sessions.filter(x=>!pidDead(x,dead)),(Array.isArray(s.sessions)?s.sessions:[]).filter(x=>!pidDead(x,dead)))).filter(x=>!(x&&x.at&&dead.has(String(x.at)))).filter(x=>!(x&&data.clearedUpTo&&data.clearedUpTo[x.date]&&Number(x.at)<=Number(data.clearedUpTo[x.date])&&!((+x._e||0)>Number(data.clearedUpTo[x.date]))));
    data.deletedBreaks=[...new Set([...(data.deletedBreaks||[]),...(Array.isArray(s.deletedBreaks)?s.deletedBreaks:[])])];data.deletedPrayers=[...new Set([...(data.deletedPrayers||[]),...(Array.isArray(s.deletedPrayers)?s.deletedPrayers:[])])];{const dB=new Set(data.deletedBreaks.map(String)),dP=new Set(data.deletedPrayers.map(String));data.breaks=mergeLog(data.breaks,s.breaks).filter(x=>!(x&&x.at&&dB.has(String(x.at))));data.prayers=mergeLog(data.prayers,s.prayers).filter(x=>!(x&&x.at&&dP.has(String(x.at))))}
    {const tm=__union(__tomb(data),__tomb(s));const idx=new Map(data.tasks.map(t=>[tkey(t),t]));(Array.isArray(s.tasks)?s.tasks:[]).forEach(t=>{if(!t)return;const k=tkey(t),m=idx.get(k);if(!m){if(!(k in tm)||(+t._u||0)>tm[k]){data.tasks.push(t);idx.set(k,t);__sig.set(k,__sg(t))}}else if((+t._u||0)>(+m._u||0)){Object.keys(m).forEach(x=>delete m[x]);Object.assign(m,t);__sig.set(k,__sg(m))}});data.tasks=data.tasks.filter(t=>{const k=tkey(t);return !(k in tm)||!(tm[k]>0)||(+t._u||0)>tm[k]});__setTomb(tm);_prevTK=new Set(data.tasks.map(tkey))}
   }
   try{const c=JSON.parse(localStorage.getItem('f2s_personal_daily_checkins_v1')||'null');if(c&&typeof c==='object'&&typeof checkinStore==='object'){Object.keys(c).forEach(d=>{checkinStore[d]={...(c[d]||{}),...(checkinStore[d]||{})}});saveCheckin()}}catch(e){}
   try{const __sc=window.__f2sServerCompleted;if(__t0!==null&&__sc&&__sc.at!=null)__sc.at=Number(__sc.at)+(totalFor(x=>x.date===today())-__t0)}catch(_){}
+  /* Another device added/deleted a session today: re-read the server total and reset the high-water mark from it, so a stale bigger number cannot push the server total back up. */
+  try{const __t1=totalFor(x=>x.date===today());if((__t0!==null&&__t1!==__t0)||__adjNew)setTimeout(()=>{try{window.__f2sServerRebase&&window.__f2sServerRebase()}catch(_){}},40)}catch(_){}
+  /* a session disappeared because of a delete on another device: forget the per-task 'lost time' memory too, or the old bigger task time stays on screen */
+  try{const __after=new Set((data.sessions||[]).map(x=>(x&&x.at)?'at:'+x.at:JSON.stringify(x)));let __gone=false;__before.forEach(k=>{if(!__after.has(k))__gone=true});if(__gone&&window.__f2ssSnapReset)window.__f2ssSnapReset()}catch(_){}
   save();
   try{render()}catch(e){}
  }catch(e){console.warn('[F2S] cloud merge failed',e)}};
- window.addEventListener('f2s:cloud-ready',()=>{setTimeout(mergeCloudState,0);setTimeout(reportStudyMeta,4000)});
+ window.addEventListener('f2s:cloud-ready',()=>{setTimeout(mergeCloudState,0);setTimeout(reportStudyMeta,4000);setTimeout(()=>{try{window.__f2sPullStudy&&window.__f2sPullStudy(true)}catch(_){}},600)});
+ window.addEventListener('f2s:study-merged',()=>{mergeCloudState()});
  if(window.__f2sCloudReadyFired)setTimeout(mergeCloudState,0);
  setTimeout(()=>{try{const n=data.tasks.length;save();if(data.tasks.length!==n)render()}catch(e){}},1500);
  /* Manual backup / restore: moves study data between different origins (file:// vs github.io vs PWA). Restore MERGES, never wipes.
@@ -29674,8 +29835,14 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  const serverBase=()=>{const sc=window.__f2sServerCompleted;if(!sc||sc.day!==today())return 0;const base=Math.max(0,Number(sc.sec)||0),at=Number(sc.at);if(sc.at==null||!Number.isFinite(at))return base;let now=0;try{now=totalFor(x=>x.date===today())+elapsed}catch(_){}return base+Math.max(0,now-at)};
  window.__f2sServerBase=serverBase;
  const serverTodayTotal=()=>{const sc=window.__f2sServerCompleted;if(!sc||sc.day!==today())return 0;return serverBase()+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0)};
- const syncServerAfterEdit=()=>{try{window.__f2ssSnapReset&&window.__f2ssSnapReset()}catch(_){}try{window.__f2sServerSetToday?.(totalFor(x=>x.date===today())+elapsed)}catch(_){}};
- const serverExtra=()=>{const local=totalFor(x=>x.date===today())+(elapsed+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0));return Math.max(0,serverTodayTotal()-local)};
+ const markAdjust=()=>{try{data.adjustAt=Date.now();save()}catch(_){}};
+ window.__f2ssMarkAdjust=markAdjust;
+ const ask=async t=>window.f2sConfirm?await window.f2sConfirm(t):confirm(t);
+ const undoBar=(text,undo)=>{document.getElementById('f2ssUndo')?.remove();const bar=document.createElement('div');bar.id='f2ssUndo';bar.setAttribute('role','status');const label=document.createElement('span'),btn=document.createElement('button');label.textContent=text;btn.type='button';btn.textContent='Undo';btn.onclick=()=>{bar.remove();undo()};bar.append(label,btn);document.body.appendChild(bar);setTimeout(()=>bar.remove(),6000)};
+ /* Every add/edit of a log gets an edit time (_e): the newest copy wins every merge. A moved end time retires the old entry. */
+ window.__f2sStamp=(d,kind,old,next)=>{const cap='deleted'+kind.charAt(0).toUpperCase()+kind.slice(1),dead=d[cap]=d[cap]||[],has=v=>dead.some(x=>String(x)===String(v));next._e=Date.now();if(!old||Number(old.at)!==Number(next.at)){while(has(next.at))next.at=Number(next.at)+1}if(old&&old.at&&Number(old.at)!==Number(next.at)&&!has(old.at))dead.push(old.at);return next};
+  const syncServerAfterEdit=()=>{try{window.__f2ssSnapReset&&window.__f2ssSnapReset()}catch(_){}markAdjust();try{window.__f2sHWSet?.(totalFor(x=>x.date===today())+elapsed,true);window.__f2sServerSetToday?.(totalFor(x=>x.date===today())+elapsed)}catch(_){}setTimeout(()=>{try{render()}catch(_){}},0)};
+ const serverExtra=()=>{const local=totalFor(x=>x.date===today())+(elapsed+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0));return Math.max(0,Math.max(serverTodayTotal(),Number(window.__f2sHWGet?.())||0)-local)};
 
  let studyCalendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1);
  let studyCalendarSelected=today();
@@ -29787,7 +29954,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  /* OFFLINE FIX 7: today's total never goes down by itself (only explicit delete/edit lowers it). Not a cloud key (no f2s_ prefix). */
  (function(){var K='__hw_total_v1',mem=null,lastW=0;function own(){try{return String(localStorage.getItem('f2s_cloud_owner_v1')||'').replace(/^"+|"+$/g,'')}catch(e){return ''}}
   function load(){try{var j=JSON.parse(localStorage.getItem(K)||'null');return(j&&j.day===today()&&(j.owner||'')===own())?(Number(j.v)||0):0}catch(e){return 0}}
-  window.__f2sHWGet=function(){if(!mem||mem.day!==today())mem={day:today(),v:load()};return mem.v};
+  window.__f2sHWGet=function(){/* online + server total known: never let this device's old high value override the synced total */var sc=window.__f2sServerCompleted;if(navigator.onLine&&!(window.f2sNet&&window.f2sNet.offline)&&sc&&sc.day===today())return 0;if(!mem||mem.day!==today())mem={day:today(),v:load()};return mem.v};
   window.__f2sHWSet=function(v,force){v=Math.max(0,Math.floor(Number(v)||0));var c=window.__f2sHWGet();if(force||v>c){mem={day:today(),v:v};if(window.__f2sSwitching)return;if(force||Date.now()-lastW>4000){lastW=Date.now();try{localStorage.setItem(K,JSON.stringify({day:mem.day,v:mem.v,owner:own()}))}catch(e){}}}};
   window.addEventListener('pagehide',function(){try{if(mem&&!window.__f2sSwitching)localStorage.setItem(K,JSON.stringify({day:mem.day,v:mem.v,owner:own()}))}catch(e){}});
   document.addEventListener('visibilitychange',function(){try{if(mem&&!window.__f2sSwitching)localStorage.setItem(K,JSON.stringify({day:mem.day,v:mem.v,owner:own()}))}catch(e){}});
@@ -29818,15 +29985,15 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  function render(){
   const live=elapsed+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0);
   if(pomodoro){const left=pomoSettings.focus-live;const abs=Math.abs(left);$('f2ssTimer').textContent=(left<0?'-':'')+clock(abs);$('f2ssTimer').setAttribute('aria-label',left<0?`Pomodoro overtime ${clock(abs)}`:`Pomodoro remaining ${clock(abs)}`)}else{$('f2ssTimer').textContent=clock(live);$('f2ssTimer').removeAttribute('aria-label')}
-  const todaySaved=totalFor(x=>x.date===today()),__sc=window.__f2sServerCompleted,__srv=(__sc&&__sc.day===today())?serverBase()+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0):0,todaySecs=Math.max(todaySaved+live,__srv,window.__f2sHWGet()),__hwu=window.__f2sHWSet(todaySecs),weekSecs=totalFor(x=>x.date>=monday()&&x.date<=today())+live+serverExtra(),dailyTarget=personalGoal(),pct=Math.min(100,todaySecs/dailyTarget*100);window.__f2sTodayStudyTotal=()=>Math.max(0,totalFor(x=>x.date===today())+current(),serverTodayTotal(),window.__f2sHWGet());window.__f2sSavedStudyTotal=()=>Math.max(0,totalFor(x=>x.date===today()));window.__f2sDailyGoalSeconds=()=>personalGoal();window.__f2sCardInfo=()=>{try{const live=current(),tk=data.tasks.find(t=>t.text===activeTaskText&&t.date===today()&&Number(t.duration)>0)||data.tasks.find(t=>t.text===activeTaskText&&Number(t.duration)>0);return{pomodoro:!!pomodoro,pomoFocus:Number(pomoSettings.focus)||0,taskGoal:tk?Number(tk.duration)*60:0,taskDone:tk?window.__f2ssSavedFor(activeTaskText,totalFor(x=>x.date===today()&&x.subject===activeTaskText))+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):elapsed):0,week:Math.max(0,totalFor(x=>x.date>=monday()&&x.date<=today())+live+serverExtra())}}catch(_){return{}}};window.__f2sReconcileTotal=()=>Math.max(0,totalFor(x=>x.date===today())+elapsed);
+  const todaySaved=totalFor(x=>x.date===today()),__sc=window.__f2sServerCompleted,__srv=(__sc&&__sc.day===today())?serverBase()+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0):0,todaySecs=Math.max(todaySaved+live,__srv,window.__f2sHWGet()),__hwu=window.__f2sHWSet(todaySecs),weekSecs=totalFor(x=>x.date>=monday()&&x.date<=today())+live+serverExtra(),dailyTarget=personalGoal(),pct=Math.min(100,todaySecs/dailyTarget*100);window.__f2sTodayStudyTotal=()=>Math.max(0,totalFor(x=>x.date===today())+current(),serverTodayTotal(),window.__f2sHWGet());window.__f2sSavedStudyTotal=()=>Math.max(0,totalFor(x=>x.date===today()));window.__f2sDailyGoalSeconds=()=>personalGoal();window.__f2sCardInfo=()=>{try{const live=current(),tk=data.tasks.find(t=>t.text===activeTaskText&&t.date===today()&&Number(t.duration)>0)||data.tasks.find(t=>t.text===activeTaskText&&Number(t.duration)>0);return{pomodoro:!!pomodoro,pomoFocus:Number(pomoSettings.focus)||0,taskGoal:tk?Number(tk.duration)*60:0,taskDone:tk?window.__f2ssSavedFor(activeTaskText,totalFor(x=>x.date===today()&&x.subject===activeTaskText))+(Math.max(0,elapsed)+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0)):0,week:Math.max(0,totalFor(x=>x.date>=monday()&&x.date<=today())+live+serverExtra())}}catch(_){return{}}};window.__f2sReconcileTotal=()=>Math.max(0,totalFor(x=>x.date===today())+elapsed);
   if(window.__f2sTimerViews){try{window.__f2sTimerViews.paint({pomodoro:!!pomodoro,running:!!running,live:live,total:todaySecs,subject:activeTaskText?(window.__f2ssSavedFor(activeTaskText,totalFor(x=>x.date===today()&&x.subject===activeTaskText))+live):0,subjectName:activeTaskText||''})}catch(_tv){}}else if(!pomodoro){$('f2ssTimer').textContent=clock(todaySecs);$('f2ssTimer').setAttribute('aria-label','Total study time today '+clock(todaySecs));}
   renderStudyCalendar();
   $('f2ssProgress').style.width=pct+'%';$('f2ssProgressLabel').textContent=Math.floor(pct)+'% of '+(dailyTarget/3600)+'-hour daily goal';$('f2ssRemaining').textContent=todaySecs>=dailyTarget?'Daily goal reached':short(dailyTarget-todaySecs)+' remaining';$('f2ssDailyGoalDisplay').textContent='DAILY GOAL · '+goalLabel(dailyTarget)+' HRS';try{const __sb=window.__f2ssBarState&&window.__f2ssBarState(),__bar=$('f2ssProgress');__bar.style.background=__sb?__sb.color:'';if(__sb){__bar.style.width=__sb.pct+'%';$('f2ssProgressLabel').textContent=Math.floor(__sb.pct)+'% of '+__sb.durLabel+' · '+__sb.name;$('f2ssRemaining').textContent=__sb.left>0?__sb.leftLabel+' left':'Sub task goal reached'}}catch(_){}
-  const activeGoalTask=data.tasks.find(t=>t.text===activeTaskText&&t.date===selectedTodoDate&&Number(t.duration)>0)||data.tasks.find(t=>t.text===activeTaskText&&Number(t.duration)>0);const goalBox=$('f2ssTaskGoalProgress');if(activeGoalTask){const goalSeconds=Number(activeGoalTask.duration)*60,doneSeconds=window.__f2ssSavedFor(activeTaskText,totalFor(x=>x.date===today()&&x.subject===activeTaskText))+ (running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):elapsed),goalPct=Math.min(100,doneSeconds/goalSeconds*100);goalBox.hidden=false;$('f2ssTaskGoalName').textContent=activeTaskText+' · DURATION GOAL';$('f2ssTaskGoalPct').textContent=Math.floor(goalPct)+'%';$('f2ssTaskGoalFill').style.width=goalPct+'%';$('f2ssTaskGoalElapsed').textContent=clock(doneSeconds)+' / '+clock(goalSeconds)}else{goalBox.hidden=true;$('f2ssTaskGoalFill').style.width='0%'}
+  const activeGoalTask=data.tasks.find(t=>t.text===activeTaskText&&t.date===selectedTodoDate&&Number(t.duration)>0)||data.tasks.find(t=>t.text===activeTaskText&&Number(t.duration)>0);const goalBox=$('f2ssTaskGoalProgress');if(activeGoalTask){const goalSeconds=Number(activeGoalTask.duration)*60,doneSeconds=window.__f2ssSavedFor(activeTaskText,totalFor(x=>x.date===today()&&x.subject===activeTaskText))+ (Math.max(0,elapsed)+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0)),goalPct=Math.min(100,doneSeconds/goalSeconds*100);goalBox.hidden=false;$('f2ssTaskGoalName').textContent=activeTaskText+' · DURATION GOAL';$('f2ssTaskGoalPct').textContent=Math.floor(goalPct)+'%';$('f2ssTaskGoalFill').style.width=goalPct+'%';$('f2ssTaskGoalElapsed').textContent=clock(doneSeconds)+' / '+clock(goalSeconds)}else{goalBox.hidden=true;$('f2ssTaskGoalFill').style.width='0%'}
   renderCheckins();
   const sessionOn=running||elapsed>0;$('f2ssStart').style.display=sessionOn?'flex':'none';$('f2ssFinish').style.display=sessionOn?'flex':'none';$('f2ssStart').disabled=false;{const __sb=$('f2ssStart');__sb.setAttribute('data-state',running?'running':'idle');__sb.setAttribute('aria-checked',running?'true':'false');}$('f2ssStart').setAttribute('aria-label',running?'Pause focus':'Resume focus');$('f2ssStart').title=running?'Pause focus':'Resume focus';$('f2ssFinish').disabled=live<1;page.classList.toggle('f2ss-session-on',sessionOn);{const __rn=!!running,__was=!!window.__f2ssWasRun;window.__f2ssWasRun=__rn;page.classList.toggle('f2ss-running',__rn);if(__rn&&!__was){try{const __tb=document.querySelector('.f2ss-tab[data-study-tab="timer"]');if(__tb&&!__tb.classList.contains('active'))__tb.click()}catch(_){}}}
   const visibleTasks=data.tasks.map((t,i)=>({...t,_index:i})).filter(t=>t.date===selectedTodoDate);const taskTimers=$('f2ssTaskTimers');
-  taskTimers.innerHTML=(pomodoro?`<div class="f2ss-task-total"><span>Total time today</span><strong>${clock(todaySecs)}</strong><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" aria-label="Study options" data-total-menu>⋮</button><div class="f2ss-task-menu-pop" data-total-pop><button type="button" data-open-stats>View statistics</button></div></div></div>`:'')+(visibleTasks.length?visibleTasks.map((t)=>{const i=t._index;const taskSaved0=totalFor(x=>x.date===today()&&x.subject===t.text),taskLive=activeTaskText===t.text?(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):Math.max(0,elapsed)):0,isActive=running&&activeTaskText===t.text,__ts=window.__f2ssTaskSnap(t.text,taskSaved0,taskLive,isActive),taskSaved=__ts.saved,taskTotal=__ts.total;return `<article class="f2ss-task-timer"><button type="button" class="f2ss-btn f2ss-task-avatar" data-start-task="${i}" aria-label="${isActive?'Pause':'Start'} ${escapeHtml(t.text)}" ${t.color?`style="--task-color:${t.color};background:${t.color}!important;border-color:${t.color}!important;color:#07110d!important"`:''} ${t.done?'disabled':''}>${isActive?'Ⅱ':'▶'}</button><div class="f2ss-task-info"><b>${escapeHtml(t.text)}</b></div><strong class="f2ss-task-time">${clock(taskTotal)}</strong><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" data-task-menu="${i}" aria-label="Task options">⋮</button><div class="f2ss-task-menu-pop" data-task-pop="${i}"><button type="button" data-edit-task="${i}">Edit task</button><button type="button" data-remove-task="${i}">Remove task</button><button type="button" data-add-subtask="${i}">Add sub task</button></div></div>${(t.subTasks||[]).length?`<div class="f2ss-task-subtasks">${t.subTasks.map((st,j)=>`<label class="f2ss-task-subtask ${st.done?'done':''}${window.__f2ssSubIp?window.__f2ssSubIp(st):''}" style="${window.__f2ssSubVars?window.__f2ssSubVars(t,st):''}" data-sub-open="${i}:${j}" role="button" tabindex="0"><input type="checkbox" data-subtask-check="${i}:${j}" ${st.done?'checked':''}><span>${escapeHtml(st.text)}</span><em class="f2ss-sub-time">${window.__f2ssSubTime?window.__f2ssSubTime(st):''}</em></label>`).join('')}</div>`:''}</article>`}).join(''):'<div class="f2ss-empty">Add study tasks in To-Do. They will appear here as individual timers.</div>');
+  taskTimers.innerHTML=(pomodoro?`<div class="f2ss-task-total"><span>Total time today</span><strong>${clock(todaySecs)}</strong><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" aria-label="Study options" data-total-menu>⋮</button><div class="f2ss-task-menu-pop" data-total-pop><button type="button" data-open-stats>View statistics</button></div></div></div>`:'')+(visibleTasks.length?visibleTasks.map((t)=>{const i=t._index;const taskSaved0=totalFor(x=>x.date===today()&&x.subject===t.text),taskLive=activeTaskText===t.text?Math.max(0,elapsed)+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0):0 /* RESUME FIX: paused time of this task stays in its row when the timer is resumed */,isActive=running&&activeTaskText===t.text,__ts=window.__f2ssTaskSnap(t.text,taskSaved0,taskLive,isActive),taskSaved=__ts.saved,taskTotal=__ts.total;return `<article class="f2ss-task-timer"><button type="button" class="f2ss-btn f2ss-task-avatar" data-start-task="${i}" aria-label="${isActive?'Pause':'Start'} ${escapeHtml(t.text)}" ${t.color?`style="--task-color:${t.color};background:${t.color}!important;border-color:${t.color}!important;color:#07110d!important"`:''} ${t.done?'disabled':''}>${isActive?'Ⅱ':'▶'}</button><div class="f2ss-task-info"><b>${escapeHtml(t.text)}</b></div><strong class="f2ss-task-time">${clock(taskTotal)}</strong><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" data-task-menu="${i}" aria-label="Task options">⋮</button><div class="f2ss-task-menu-pop" data-task-pop="${i}"><button type="button" data-edit-task="${i}">Edit task</button><button type="button" data-remove-task="${i}">Remove task</button><button type="button" data-add-subtask="${i}">Add sub task</button></div></div>${(t.subTasks||[]).length?`<div class="f2ss-task-subtasks">${t.subTasks.map((st,j)=>`<label class="f2ss-task-subtask ${st.done?'done':''}${window.__f2ssSubIp?window.__f2ssSubIp(st):''}" style="${window.__f2ssSubVars?window.__f2ssSubVars(t,st):''}" data-sub-open="${i}:${j}" role="button" tabindex="0"><input type="checkbox" data-subtask-check="${i}:${j}" ${st.done?'checked':''}><span>${escapeHtml(st.text)}</span><em class="f2ss-sub-time">${window.__f2ssSubTime?window.__f2ssSubTime(st):''}</em></label>`).join('')}</div>`:''}</article>`}).join(''):'<div class="f2ss-empty">Add study tasks in To-Do. They will appear here as individual timers.</div>');
   $('f2ssTasks').innerHTML=visibleTasks.length?visibleTasks.map((t)=>{const i=t._index;return `<div class="f2ss-todo-item ${t.done?'done':''} ${t.repeatForeverDaily?'f2ss-timer-origin-todo':''}"><div class="f2ss-todo-main">${t.repeatForeverDaily?'':`<input type="checkbox" data-task="${i}" ${t.done?'checked':''}`}<span class="f2ss-todo-start ${t.repeatForeverDaily?'f2ss-timer-task-label':''}" ${t.repeatForeverDaily?`style="--timer-task-color:${t.color||'#7fcac0'}"`:''} data-todo-start="${i}" role="button" tabindex="0" title="Tap to start study timer">${escapeHtml(t.text)}</span><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" data-todo-menu="${i}" aria-label="Task options">⋮</button><div class="f2ss-task-menu-pop" data-todo-pop="${i}"><button type="button" data-todo-edit="${i}">Edit task</button><button type="button" data-todo-remove="${i}">Remove task</button><button type="button" data-todo-add-sub="${i}">Add sub task</button></div></div></div>${Number(t.duration)>0?(()=>{const goal=Number(t.duration)*60;const spent=totalFor(x=>x.date===t.date&&x.subject===t.text)+(running&&activeTaskText===t.text?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0);const percent=Math.min(100,Math.floor(spent/goal*100));return `<div class="f2ss-todo-duration"><div class="f2ss-todo-duration-head"><span>◴ ${Number(t.duration)} min goal</span><b>${percent}%</b></div><div class="f2ss-todo-duration-track"><i style="width:${percent}%"></i></div></div>`})():''}${taskMeta(t)}${(t.subTasks||[]).length?`<div class="f2ss-todo-subtasks">${t.subTasks.map((st,j)=>`<div class="f2ss-todo-subrow ${st.done?'done':''}${window.__f2ssSubIp?window.__f2ssSubIp(st):''}" style="${window.__f2ssSubVars?window.__f2ssSubVars(t,st):''}" data-sub-open="${i}:${j}" role="button" tabindex="0"><label><input type="checkbox" data-todo-subcheck="${i}:${j}" ${st.done?'checked':''}><span>${escapeHtml(st.text)}</span></label><em class="f2ss-sub-time">${window.__f2ssSubTime?window.__f2ssSubTime(st):''}</em><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" data-todo-submenu="${i}:${j}" aria-label="Subtask options">⋮</button><div class="f2ss-task-menu-pop" data-todo-subpop="${i}:${j}"><button type="button" data-todo-subedit="${i}:${j}">Edit sub task</button><button type="button" data-todo-subremove="${i}:${j}">Remove sub task</button></div></div>${window.__f2ssSubBar?window.__f2ssSubBar(st):''}</div>`).join('')}</div>`:''}</div>`}).join(''):'<div class="f2ss-empty">No tasks for this date. Add a task to get started.</div>';
   const chosen=selectedDateObj(),weekStart=new Date(chosen);weekStart.setDate(chosen.getDate()-((chosen.getDay()+1)%7));
   {const __mEl=$('f2ssTodoMonth');if(__mEl.__k!==selectedTodoDate){__mEl.textContent=chosen.toLocaleDateString([], {month:'long',year:'numeric'});__mEl.__k=selectedTodoDate}}
@@ -29869,7 +30036,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   $('f2ssTimelineDate').textContent=statsDateLabel.toUpperCase();
 
   const timelineRows=[];
-  const dayStart=new Date(statsDate+'T05:00:00').getTime(),dayEnd=dayStart+86400000;
+  let dayStart=new Date(statsDate+'T05:00:00').getTime();const dayEnd=dayStart+86400000;
   let cursor=dayStart;
   const fmtDuration=seconds=>{const mins=Math.max(0,Math.round(seconds/60)),hrs=Math.floor(mins/60),rem=mins%60;return hrs?`${hrs}h ${rem}m`:`${rem}m`};
   const reportBreaks=(data.breaks||[]).map((b,_index)=>{
@@ -29880,6 +30047,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
     ...reportTimes.map((s)=>({...s,kind:'study',sourceIndex:selectedSessions.find(x=>Number(x.at)===Number(s.end)&&x.date===statsDate)?selectedSessions.findIndex(x=>Number(x.at)===Number(s.end)&&x.date===statsDate):-1})),
     ...reportBreaks.map(b=>({...b,kind:'break'}))
   ].sort((a,b)=>a.start-b.start);
+  if(timelineItems.length&&timelineItems[0].start<dayStart){const h=new Date(timelineItems[0].start);h.setMinutes(0,0,0);dayStart=cursor=h.getTime()}
   const addGap=(gapStart,gapEnd)=>{
     if(gapEnd-gapStart<60000)return;
     const gapId=`${Math.round(gapStart)}-${Math.round(gapEnd)}`;
@@ -29949,13 +30117,13 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   const __unsavedOn=statsDate===today()&&(pausedSegs.length>0||elapsed>0||running),__srvExtra=statsDate===today()?serverExtra():0;$('f2ssStatSessions').textContent=selectedSessions.length+(__unsavedOn?1:0)+(__srvExtra>0?1:0)+(__pastGap>=60?1:0);$('f2ssStatTasks').textContent=selectedTasksDone+'/'+selectedTasks.length;
   $('f2ssSelectedGoalPct').textContent=selectedGoalPct+'%';$('f2ssSelectedGoalFill').style.width=selectedGoalPct+'%';
   $('f2ssSelectedTaskPct').textContent=selectedTasksPct+'%';$('f2ssSelectedTaskFill').style.width=selectedTasksPct+'%';
-  $('f2ssSessionsDateLabel').textContent=statsDateLabel.toUpperCase();
+  $('f2ssSessionsDateLabel').textContent=statsDateLabel+(selectedSessions.length?' · longest '+short(Math.max(...selectedSessions.map(x=>Number(x.seconds)||0))):'');
   {const b=$('f2ssDeleteTodayAll');if(b){const n=statsDate===today()?selectedSessions.length+((pausedSegs.length>0||elapsed>0||running||serverExtra()>0)?1:0):0;b.hidden=!n;if(n)b.textContent='🗑 Delete all today\'s study time'}}
   const __rowU=__unsavedOn?`<div class="f2ss-session"><div class="f2ss-session-main"><b>Current session · not saved yet</b><small>${running?'Running now':'Paused'} · press ■ to save it to the log</small></div><strong>${short(current())}</strong></div>`:'';
-  const __rowS0=__srvExtra>0?`<div class="f2ss-session"><div class="f2ss-session-main"><b>Synced from your account</b><small>Study time recorded on another device or the server</small></div><strong>${short(__srvExtra)}</strong><button type="button" class="f2ss-btn subtle" data-synced-remove="1" style="margin-left:10px">Remove</button></div>`:'';
-  const __rowP=__pastGap>=60?`<div class="f2ss-session"><div class="f2ss-session-main"><b>Synced from your account</b><small>Study time recorded on another device or the server</small></div><strong>${short(__pastGap)}</strong></div>`:'';
+  const __rowS0=__srvExtra>0?`<div class="f2ss-session"><div class="f2ss-session-main"><b>From another device</b><small>Counted in your total, no log on this device yet</small></div><strong>${short(__srvExtra)}</strong><button type="button" class="f2ss-btn subtle" data-synced-remove="1" style="margin-left:10px">Remove</button></div>`:'';
+  const __rowP=__pastGap>=60?`<div class="f2ss-session"><div class="f2ss-session-main"><b>From another device</b><small>Counted in your total, no log on this device yet</small></div><strong>${short(__pastGap)}</strong></div>`:'';
   const __rowS=__rowS0+__rowP;
-  $('f2ssSessions').innerHTML=(__rowU||__rowS)&&!selectedSessions.length?__rowU+__rowS:(selectedSessions.length?__rowU+__rowS:'')+(selectedSessions.length?selectedSessions.map(x=>`<div class="f2ss-session"><div class="f2ss-session-main"><b>${escapeHtml(x.subject||'Focused study')}</b><small>${sessionTimeLabel(x)}</small></div><strong>${short(x.seconds)}</strong><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" data-session-menu="${x._index}" aria-label="Study log options">⋮</button><div class="f2ss-task-menu-pop" data-session-pop="${x._index}"><button type="button" data-session-edit="${x._index}">Edit study log</button><button type="button" data-session-delete="${x._index}" style="color:#e4a39b!important">Delete study log</button></div></div></div>`).join(''):'<div class="f2ss-empty">No study sessions saved for this date.</div>');
+  $('f2ssSessions').innerHTML=(__rowU||__rowS)&&!selectedSessions.length?__rowU+__rowS:(selectedSessions.length?__rowU+__rowS:'')+(selectedSessions.length?[...selectedSessions].sort((a,b)=>(Number(b.at)||0)-(Number(a.at)||0)).map(x=>`<div class="f2ss-session"><i class="f2ss-log-dot" style="background:${escapeHtml(x.color||taskColorForSubject(x.subject,statsDate)||'#78c681')}"></i><div class="f2ss-session-main"><b>${escapeHtml(x.subject||'Focused study')}</b><small>${sessionTimeLabel(x)}</small></div><strong>${short(x.seconds)}</strong><div class="f2ss-task-menu-wrap"><button type="button" class="f2ss-task-menu" data-session-menu="${x._index}" aria-label="Study log options">⋮</button><div class="f2ss-task-menu-pop" data-session-pop="${x._index}"><button type="button" data-session-edit="${x._index}">Edit study log</button><button type="button" data-session-delete="${x._index}" style="color:#e4a39b!important">Delete study log</button></div></div></div>`).join(''):'<div class="f2ss-empty">No study yet on this day. Start the timer and your sessions will appear here.</div>');
  }
  const sessionLogRoot=$('f2ssSessions');
  if(sessionLogRoot){
@@ -30007,25 +30175,28 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
     };
     modal.querySelectorAll('[data-log-clock]').forEach(btn=>btn.addEventListener('click',()=>openLogClock(btn.dataset.logClock)));
     const close=()=>{document.getElementById('f2ssLogClockLayer')?.remove();modal.remove()};modal.querySelector('[data-log-cancel]').onclick=close;modal.addEventListener('click',ev=>{if(ev.target===modal)close()});
-    modal.querySelector('form').onsubmit=ev=>{ev.preventDefault();const fd=new FormData(ev.currentTarget),subject=String(fd.get('subject')||'').trim(),date=String(fd.get('date')||''),startTime=String(fd.get('startTime')||''),endTime=String(fd.get('endTime')||'');if(!subject||!date||!startTime||!endTime){toast('Enter a valid title, date, start time and end time.');return;}const startStamp=localDateTimeStamp(date,startTime);let endStamp=localDateTimeStamp(date,endTime);if(!Number.isFinite(startStamp)||!Number.isFinite(endStamp)){toast('Enter valid date and times.');return;}if(endStamp<=startStamp)endStamp+=86400000;const seconds=Math.round((endStamp-startStamp)/1000);if(seconds<60){toast('Study log duration must be at least one minute.');return;}data.sessions[idx]={...item,subject,date,seconds,startedAt:startStamp,at:endStamp};save();close();render();if(date===today()||item.date===today())syncServerAfterEdit();toast('Study log updated.');};
+    modal.querySelector('form').onsubmit=ev=>{ev.preventDefault();const fd=new FormData(ev.currentTarget),subject=String(fd.get('subject')||'').trim(),date=String(fd.get('date')||''),startTime=String(fd.get('startTime')||''),endTime=String(fd.get('endTime')||'');if(!subject||!date||!startTime||!endTime){toast('Enter a valid title, date, start time and end time.');return;}const startStamp=localDateTimeStamp(date,startTime);let endStamp=localDateTimeStamp(date,endTime);if(!Number.isFinite(startStamp)||!Number.isFinite(endStamp)){toast('Enter valid date and times.');return;}if(endStamp<=startStamp)endStamp+=86400000;const seconds=Math.round((endStamp-startStamp)/1000);if(seconds<60){toast('Study log duration must be at least one minute.');return;}data.sessions[idx]=window.__f2sStamp(data,'sessions',item,{...item,subject,date,seconds,startedAt:startStamp,at:endStamp});save();close();render();if(date===today()||item.date===today())syncServerAfterEdit();toast('Study log updated.');};
     return;
    }
    const del=e.target.closest('[data-session-delete]');
-   if(del){const idx=Number(del.dataset.sessionDelete),item=data.sessions[idx];if(!item)return;sessionLogRoot.querySelectorAll('.f2ss-task-menu-pop').forEach(x=>x.classList.remove('open'));if(!confirm('Delete this study log? This will also update your study statistics.'))return;if(item.at)(data.deletedSessions=data.deletedSessions||[]).push(item.at);data.sessions.splice(idx,1);save();render();if(item.date===today())syncServerAfterEdit();toast('Study log deleted.');}
+   if(del){const idx=Number(del.dataset.sessionDelete),item=data.sessions[idx];if(!item)return;sessionLogRoot.querySelectorAll('.f2ss-task-menu-pop').forEach(x=>x.classList.remove('open'));if(item.at)(data.deletedSessions=data.deletedSessions||[]).push(item.at);if(item.pid)(data.deletedSessions=data.deletedSessions||[]).push('pid:'+item.pid);data.sessions.splice(idx,1);save();render();if(item.date===today())syncServerAfterEdit();undoBar('Study log deleted',()=>{data.sessions.push(window.__f2sStamp(data,'sessions',null,{...item,pid:item.pid?item.pid+'u'+Date.now():undefined}));save();render();if(item.date===today())syncServerAfterEdit()});}
   });
-  document.addEventListener('click',e=>{
+  document.addEventListener('click',async e=>{
    const b=e.target.closest&&e.target.closest('[data-synced-remove]');if(!b)return;
-   if(!confirm('Remove this synced time from your account total? Your saved sessions stay.'))return;
-   syncServerAfterEdit();toast('Synced time removed.');setTimeout(()=>{try{render()}catch(_){}},800);
+   if(!await ask('Remove the time from your other device? Sessions listed here stay.'))return;
+   syncServerAfterEdit();toast('Time removed.');setTimeout(()=>{try{render()}catch(_){}},800);
   });
-  $('f2ssDeleteTodayAll')?.addEventListener('click',()=>{
+  $('f2ssDeleteTodayAll')?.addEventListener('click',async()=>{
    const day=today(),mine=data.sessions.filter(x=>x.date===day);
    if(!mine.length&&!(pausedSegs.length>0||elapsed>0||running||serverExtra()>0))return;
-   if(!confirm('Delete ALL of today\'s study time (saved sessions, the current session and your synced total)? This cannot be undone.'))return;
-   data.deletedSessions=(data.deletedSessions||[]).concat(mine.map(x=>x.at).filter(Boolean));
+   if(!await ask('Delete all of today’s study time on every device? This can’t be undone.'))return;
+   const mineNow=data.sessions.filter(x=>x.date===day);mine.splice(0,mine.length,...mineNow);
+   data.deletedSessions=(data.deletedSessions||[]).concat(mine.map(x=>x.at).filter(Boolean),mine.map(x=>x.pid?'pid:'+x.pid:null).filter(Boolean));
    data.sessions=data.sessions.filter(x=>x.date!==day);
+   {const cu=data.clearedUpTo=data.clearedUpTo||{};cu[day]=Date.now();Object.keys(cu).sort().slice(0,-30).forEach(k=>delete cu[k])}
    elapsed=0;pausedSegs=[];if(running)startedAt=Date.now();
-   save();render();try{window.__f2sPersistMainTimer?.();window.__f2sServerResetToday?.()}catch(_){}toast('All of today\'s study time deleted.');
+   data.adjustAt=Date.now();
+   save();render();try{window.__f2sHWSet?.(0,true);window.__f2ssSnapReset?.();window.__f2sTimerBump?.();window.__f2sServerResetToday?.()}catch(_){}render();toast('All of today\'s study time deleted.');
   });
   document.addEventListener('click',e=>{if(!e.target.closest('#f2ssSessions'))sessionLogRoot.querySelectorAll('.f2ss-task-menu-pop').forEach(x=>x.classList.remove('open'));});
  }
@@ -30040,7 +30211,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
     closeTimelineLayer();const layer=document.createElement('div');layer.id='f2ssTimelineActionLayer';
     layer.innerHTML=`<div class="f2ss-timeline-action-card" role="dialog" aria-modal="true"><div class="f2ss-timeline-action-head"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span><small>${escapeHtml(range)}</small></div>${buttons.map(b=>`<button type="button" class="f2ss-timeline-action-btn ${b.danger?'danger':''}" data-timeline-action="${b.action}">${b.label}</button>`).join('')}</div>`;
     document.body.appendChild(layer);layer.addEventListener('click',e=>{if(e.target===layer)closeTimelineLayer()});
-    layer.querySelectorAll('[data-timeline-action]').forEach(btn=>btn.addEventListener('click',()=>{const action=btn.dataset.timelineAction;closeTimelineLayer();if(action.startsWith('edit-study:')){const idx=action.split(':')[1];sessionLogRoot?.querySelector(`[data-session-edit="${idx}"]`)?.click()}else if(action.startsWith('delete-study:')){const idx=action.split(':')[1];sessionLogRoot?.querySelector(`[data-session-delete="${idx}"]`)?.click()}else if(action.startsWith('edit-break:')){openTimelineForm('break',Number(action.split(':')[1]))}else if(action.startsWith('delete-break:')){const idx=Number(action.split(':')[1]);if(confirm('Delete this break log?')){data.breaks.splice(idx,1);save();render();toast('Break log deleted.')}}}));
+    layer.querySelectorAll('[data-timeline-action]').forEach(btn=>btn.addEventListener('click',()=>{const action=btn.dataset.timelineAction;closeTimelineLayer();if(action.startsWith('edit-study:')){const idx=action.split(':')[1];sessionLogRoot?.querySelector(`[data-session-edit="${idx}"]`)?.click()}else if(action.startsWith('delete-study:')){const idx=action.split(':')[1];sessionLogRoot?.querySelector(`[data-session-delete="${idx}"]`)?.click()}else if(action.startsWith('edit-break:')){openTimelineForm('break',Number(action.split(':')[1]))}else if(action.startsWith('delete-break:')){const idx=Number(action.split(':')[1]);if(confirm('Delete this break log?')){const x=data.breaks[idx];if(x&&x.at)(data.deletedBreaks=data.deletedBreaks||[]).push(x.at);data.breaks.splice(idx,1);save();render();toast('Break log deleted.')}}}));
   };
   const openTimelineForm=(kind,editIndex=null,gapStart=null,gapEnd=null)=>{
     closeTimelineLayer();const isEdit=editIndex!==null,record=isEdit?(kind==='study'?data.sessions[editIndex]:data.breaks[editIndex]):null;
@@ -30055,8 +30226,8 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
       const startStamp=localDateTimeStamp(logDate,start);let endStamp=localDateTimeStamp(logDate,end);if(endStamp<=startStamp)endStamp+=86400000;
       const seconds=Math.round((endStamp-startStamp)/1000);if(seconds<60){toast('Log duration must be at least one minute.');return}
       const item={subject,date:logDate,seconds,startedAt:startStamp,at:endStamp};
-      if(kind==='study'){if(isEdit)data.sessions[editIndex]={...data.sessions[editIndex],...item};else data.sessions.push(item);if(item.date===today()||date===today())setTimeout(syncServerAfterEdit,0)}
-      else {if(isEdit)data.breaks[editIndex]={...data.breaks[editIndex],...item};else data.breaks.push(item)}
+      if(kind==='study'){if(isEdit)data.sessions[editIndex]=window.__f2sStamp(data,'sessions',data.sessions[editIndex],{...data.sessions[editIndex],...item});else data.sessions.push(window.__f2sStamp(data,'sessions',null,item));if(item.date===today()||date===today())setTimeout(syncServerAfterEdit,0)}
+      else {if(isEdit)data.breaks[editIndex]=window.__f2sStamp(data,'breaks',data.breaks[editIndex],{...data.breaks[editIndex],...item});else data.breaks.push(window.__f2sStamp(data,'breaks',null,item))}
       save();close();render();toast(`${kind==='study'?'Study':'Break'} log ${isEdit?'updated':'added'}.`);
     };
   };
@@ -30157,7 +30328,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   const closeLayer=()=>{layer.innerHTML='';layer.classList.remove('on')};
   const showSheet=html=>{layer.innerHTML='<div class="elg-bd"><div class="elg-sheet">'+html+'</div></div>';layer.classList.add('on');const bd=layer.firstChild;bd.addEventListener('click',e=>{if(e.target===bd)closeLayer()});return layer.querySelector('.elg-sheet')};
   const doDelete=it=>{
-   if(it.src==='s'){const x=data.sessions[it.idx];if(!x)return;if(x.at)tomb('deletedSessions',x.at);data.sessions.splice(it.idx,1)}
+   if(it.src==='s'){const x=data.sessions[it.idx];if(!x)return;if(x.at)tomb('deletedSessions',x.at);if(x.pid)tomb('deletedSessions','pid:'+x.pid);data.sessions.splice(it.idx,1)}
    else if(it.src==='b'){const x=data.breaks[it.idx];if(!x)return;if(x.at)tomb('deletedBreaks',x.at);data.breaks.splice(it.idx,1)}
    else if(it.src==='p'){const x=data.prayers[it.idx];if(!x)return;if(x.at)tomb('deletedPrayers',x.at);data.prayers.splice(it.idx,1)}
    else if(it.src==='t'){const a=tagLogs();a.splice(it.idx,1);putTag(a)}
@@ -30207,13 +30378,13 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
     if(isEdit&&rec.src==='t'){const a=tagLogs();a.splice(rec.idx,1);putTag(a)}
     if(ty==='study'){
      const col=taskColorForSubject(title,d);untomb('deletedSessions',e2);
-     if(isEdit&&rec.src==='s'){const old=data.sessions[rec.idx]||{};if(old.at&&Number(old.at)!==e2)tomb('deletedSessions',old.at);data.sessions[rec.idx]={...old,...row,color:(title!==rec.title?(col||old.color||''):(old.color||col||''))}}
-     else data.sessions.push({...row,color:col||''});
+     if(isEdit&&rec.src==='s'){const old=data.sessions[rec.idx]||{};if(old.at&&Number(old.at)!==e2)tomb('deletedSessions',old.at);data.sessions[rec.idx]=window.__f2sStamp(data,'sessions',old,{...old,...row,color:(title!==rec.title?(col||old.color||''):(old.color||col||''))})}
+     else data.sessions.push(window.__f2sStamp(data,'sessions',null,{...row,color:col||''}));
     }else{
      const arr=ty==='break'?'breaks':'prayers',tk=ty==='break'?'deletedBreaks':'deletedPrayers',sk=ty==='break'?'b':'p';
      if(!Array.isArray(data[arr]))data[arr]=[];untomb(tk,e2);
-     if(isEdit&&rec.src===sk){const old=data[arr][rec.idx]||{};if(old.at&&Number(old.at)!==e2)tomb(tk,old.at);data[arr][rec.idx]={...old,...row}}
-     else data[arr].push(row);
+     if(isEdit&&rec.src===sk){const old=data[arr][rec.idx]||{};if(old.at&&Number(old.at)!==e2)tomb(tk,old.at);data[arr][rec.idx]=window.__f2sStamp(data,arr,old,{...old,...row})}
+     else data[arr].push(window.__f2sStamp(data,arr,null,row));
     }
     save();render();
     if(ty==='study'&&(d===today()||(isEdit&&rec.date===today())))syncServerAfterEdit();
@@ -30286,17 +30457,19 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   box.onclick=ev=>{var b=ev.target.closest('button');if(!b)return;if(b.dataset.r){box.dataset.r=b.dataset.r;brkStats(day)}else brkOpen(true)}}
 
  function current(){return elapsed+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0)}
+ setTimeout(()=>{try{const K='__f2s_hw_fix1';if(localStorage.getItem(K))return;localStorage.setItem(K,'1');
+  if(!window.__f2sServerCompleted&&data.adjustAt&&dayKey(data.adjustAt)===today()){window.__f2sHWSet(totalFor(x=>x.date===today())+current(),true);render()}}catch(_){}},2500);
  window.__f2sMainTimerState=()=>({running,seconds:current(),segment:running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0});
  window.__f2sTodayLastStop=()=>{let m=0;try{data.sessions.forEach(x=>{if(x&&x.date===today()){const a=Number(x.at)||0;if(a>m)m=a}});pausedSegs.forEach(g=>{const e=Number(g&&g.end)||0;if(e>m)m=e})}catch(_){}return m||null};
  /* Server total changed (e.g. after Stop): repaint so a paused timer never shows less than the group/server total. */
  window.addEventListener('f2s:server-timer-updated',()=>{try{render()}catch(_){}});
- window.__f2sMainTimerResume=(startMs)=>{if(running)return false;startMs=Number(startMs);if(!startMs||startMs>Date.now())return false;if(window.__f2sPrayerActivityActive)elgPrayerEnd();window.__f2sPrayerActivityActive=false;brkEnd();running=true;startedAt=startMs;tick=setInterval(render,500);window.__f2sGroupActivity?.('studying');render();window.__f2sPersistMainTimer?.();return true};
+ window.__f2sMainTimerResume=(startMs)=>{if(running)return false;startMs=Number(startMs);if(!startMs||startMs>Date.now())return false;if(window.__f2sPrayerActivityActive)elgPrayerEnd();window.__f2sPrayerActivityActive=false;ensurePid();brkEnd();running=true;startedAt=startMs;tick=setInterval(render,500);window.__f2sGroupActivity?.('studying');try{window.__f2sTimerAcceptFp&&window.__f2sTimerAcceptFp()}catch(_){}render();window.__f2sPersistMainTimer?.();return true};
  function start(){if(running)return;if(window.__tsGate){window.__tsGate(current()<1?'start':'break',startCore);return}startCore()}
- function startCore(){if(running)return;if(window.__f2sPrayerActivityActive){elgPrayerEnd();window.__f2sPrayerActivityActive=false;document.getElementById('f2ssPrayer')?.classList.remove('on')}brkEnd();running=true;startedAt=Date.now();try{window.__f2ssSubBegin&&window.__f2ssSubBegin()}catch(_){}tick=setInterval(render,500);window.__f2sGroupActivity?.('studying');render();window.__f2sPersistMainTimer?.()}
+ function startCore(){if(running)return;if(window.__f2sPrayerActivityActive){elgPrayerEnd();window.__f2sPrayerActivityActive=false;document.getElementById('f2ssPrayer')?.classList.remove('on')}ensurePid();brkEnd();running=true;startedAt=Date.now();try{window.__f2ssSubBegin&&window.__f2ssSubBegin()}catch(_){}tick=setInterval(render,500);window.__f2sGroupActivity?.('studying');render();window.__f2sPersistMainTimer?.()}
  function pause(){if(!running)return;try{window.__f2ssSubEnd&&window.__f2ssSubEnd()}catch(_){}window.__f2sLastStopAt=Date.now();{const _seg=Math.max(0,Math.floor((Date.now()-startedAt)/1000));if(_seg>=1)pausedSegs.push({start:startedAt,end:Date.now(),seconds:_seg,subject:activeTaskText||'Focused study',color:activeTaskColor||''})}window.__f2sPendingStopSec=(Number(window.__f2sPendingStopSec)||0)+Math.max(0,Math.floor((Date.now()-startedAt)/1000));elapsed=current();running=false;clearInterval(tick);window.__f2sGroupActivity?.('break');brkBegin();render();window.__f2sPersistMainTimer?.()}
- function reset(){pause();brkEnd();elapsed=0;pausedSegs=[];render();window.__f2sPersistMainTimer?.()}
+ function reset(){pause();brkEnd();elapsed=0;pausedSegs=[];pendingPid='';render();window.__f2sPersistMainTimer?.()}
  function finish(){if(current()<1)return;if(window.__tsGate)window.__tsGate('stop',finishCore);else finishCore()}
- function finishCore(){const seconds=current();if(seconds<1)return;pause();brkEnd();const _sg=(pausedSegs||[]).map(g=>({start:g.start,end:g.end,seconds:g.seconds}));data.sessions.push({subject:activeTaskText||'Focused study',seconds,date:today(),at:Date.now(),...(_sg.length?{startedAt:Number(_sg[0].start)||undefined,maxSeg:_sg.reduce((a,g)=>Math.max(a,Number(g.seconds)||0),0),segs:_sg.slice(-50)}:{}),color:activeTaskColor||taskColorForSubject(activeTaskText,today())||''});save();elapsed=0;pausedSegs=[];activeTaskText='';activeTaskColor='';render();window.__f2sPersistMainTimer?.();toast('Study session saved on this device.')}
+ function finishCore(){const seconds=current();if(seconds<1)return;pause();brkEnd();const _sg=(pausedSegs||[]).map(g=>({start:g.start,end:g.end,seconds:g.seconds}));data.sessions.push({subject:activeTaskText||'Focused study',seconds,date:today(),at:Date.now(),pid:pendingPid||newPid(),...(_sg.length?{startedAt:Number(_sg[0].start)||undefined,maxSeg:_sg.reduce((a,g)=>Math.max(a,Number(g.seconds)||0),0),segs:_sg.slice(-50)}:{}),color:activeTaskColor||taskColorForSubject(activeTaskText,today())||''});save();elapsed=0;pausedSegs=[];activeTaskText='';activeTaskColor='';pendingPid='';render();window.__f2sPersistMainTimer?.();toast('Study session saved on this device.')}
  /* ===== F2S sub task sheet: tap a sub task -> compact sheet (timer + edit) ===== */
  let ssPending=null,ssActive=null,ssCtx=null,ssEditorKind='',ssMenuOpen=false,ssConfirm=false;
  window.__f2ssSubBegin=()=>{ssActive=ssPending?{sub:ssPending.sub,since:Date.now()}:null;ssPending=null};
@@ -30385,18 +30558,25 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  setInterval(()=>{if(ssEl.classList.contains('open')&&ssq('#f2ssSsRename').hidden)ssLiveUpdate()},500);
  /* F2S: persist the main timer so a locked screen / discarded tab / reload never loses or restarts it. */
  (function(){const K='f2s_main_timer_v2',MAX=6*3600*1000;
-  const BK2='__f2s_timer_bak_v1';const __own=()=>{try{return String(localStorage.getItem('f2s_cloud_owner_v1')||'').replace(/^"+|"+$/g,'')}catch(_){return ''}};const save2=()=>{if(window.__f2sSwitching)return;try{localStorage.setItem(K,JSON.stringify({owner:__own(),day:today(),running,startedAt,elapsed,seen:Date.now(),stopAt:Number(window.__f2sLastStopAt)||0,segs:pausedSegs,task:activeTaskText,color:activeTaskColor,pend:Number(window.__f2sPendingStopSec)||0}))}catch(_){}
+  /* CROSS-DEVICE TIMER: every real change of the timer (start / pause / finish / task / reset) gets a 'rev' (time of the action). The newest rev wins on every device; a stale device can never overwrite it. */
+  let __rev=0,__lastFp=null,__loadRev=0;
+  const __fp=()=>[running?1:0,running?startedAt:0,elapsed,activeTaskText,activeTaskColor,(pausedSegs||[]).length,pendingPid].join('|');
+  window.__f2sTimerRev=()=>__rev;
+  /* a timer resumed from the server (not a user action) must not look newer than the state another device saved */
+  window.__f2sTimerAcceptFp=()=>{__lastFp=__fp()};
+  const BK2='__f2s_timer_bak_v1';const __own=()=>{try{return String(localStorage.getItem('f2s_cloud_owner_v1')||'').replace(/^"+|"+$/g,'')}catch(_){return ''}};const save2=()=>{if(window.__f2sSwitching)return;try{const __f=__fp();if(__lastFp===null){__lastFp=__f;__rev=__loadRev}else if(__f!==__lastFp){__lastFp=__f;__rev=Math.max(Date.now(),__rev+1);window.__f2sTimerActionAt=Date.now()}}catch(_){}try{localStorage.setItem(K,JSON.stringify({owner:__own(),day:today(),running,startedAt,elapsed,seen:Date.now(),stopAt:Number(window.__f2sLastStopAt)||0,segs:pausedSegs,task:activeTaskText,color:activeTaskColor,pend:Number(window.__f2sPendingStopSec)||0,rev:__rev,pid:pendingPid}))}catch(_){}
   /* OFFLINE FIX 4: independent backup of the paused (not yet finished) task time, so it survives reload / offline switch */
   try{localStorage.setItem(BK2,JSON.stringify({owner:__own(),day:today(),running:!!running,startedAt,elapsed,seen:Date.now(),segs:(pausedSegs||[]).slice(-200),task:activeTaskText,color:activeTaskColor}))}catch(_){}};
   window.__f2sPersistMainTimer=save2;
-  try{let st=JSON.parse(localStorage.getItem(K)||'null');if(st&&st.owner&&st.owner!==__own())st=null;
+   window.__f2sTimerBump=()=>{__lastFp='~';save2()};
+  try{let st=JSON.parse(localStorage.getItem(K)||'null');if(st&&st.owner&&st.owner!==__own())st=null;__loadRev=Number(st&&st.rev)||0;
    try{const _b=JSON.parse(localStorage.getItem(BK2)||'null');if(_b&&(_b.owner||'')===__own()&&_b.day===today()&&!_b.running&&Number(_b.elapsed)>0&&_b.task&&(!st||st.running===false||!st.running)&&(!st||st.day!==today()||(Number(st.elapsed)||0)<Number(_b.elapsed)))st=Object.assign({},st||{},_b)}catch(_){}
    if(st&&Number(st.stopAt)>0)window.__f2sLastStopAt=Math.max(Number(window.__f2sLastStopAt)||0,Number(st.stopAt)||0);
    const fresh=st&&st.running&&Number(st.startedAt)>0&&Number(st.startedAt)<=Date.now()&&(Date.now()-Number(st.seen||0))<=MAX;
    /* a timer still running past midnight must survive a reload; a paused leftover from another day is dropped */
    if(st&&!running&&(st.day===today()||fresh)){
     elapsed=st.day===today()?Math.max(0,Number(st.elapsed)||0):0;
-    activeTaskText=String(st.task||'');activeTaskColor=String(st.color||'');
+    activeTaskText=String(st.task||'');activeTaskColor=String(st.color||'');pendingPid=st.pid?String(st.pid):'';
     pausedSegs=(st.day===today()&&Array.isArray(st.segs))?st.segs.filter(x=>x&&Number(x.start)>0&&Number(x.end)>Number(x.start)).slice(-200):[];
     window.__f2sPendingStopSec=Math.max(Number(window.__f2sPendingStopSec)||0,Number(st.pend)||0);
     if(st.running&&Number(st.startedAt)>0&&Number(st.startedAt)<=Date.now()){
@@ -30405,6 +30585,33 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
     }
     render();
    }}catch(_){}
+  window.__f2sTimerAdopt=function(st){
+   try{
+    if(!st||typeof st!=='object')return false;
+    if(st.owner&&st.owner!==__own())return false;
+    const strev=Number(st.rev)||0;if(strev<=__rev)return false;
+    const fresh=st.running&&Number(st.startedAt)>0&&Number(st.startedAt)<=Date.now()+120000&&(Date.now()-Number(st.seen||0))<=MAX;
+    if(!(st.day===today()||fresh))return false;
+    const wasRunning=running,n0=totalFor(x=>x.date===today())+elapsed;
+    if(wasRunning){try{window.__f2ssSubEnd&&window.__f2ssSubEnd()}catch(_){}clearInterval(tick)}
+    running=false;
+    elapsed=st.day===today()?Math.max(0,Number(st.elapsed)||0):0;
+    activeTaskText=String(st.task||'');activeTaskColor=String(st.color||'');
+    pausedSegs=(st.day===today()&&Array.isArray(st.segs))?st.segs.filter(x=>x&&Number(x.start)>0&&Number(x.end)>Number(x.start)).slice(-200):[];
+    pendingPid=String(st.pid||'');
+    if(Number(st.stopAt)>0)window.__f2sLastStopAt=Math.max(Number(window.__f2sLastStopAt)||0,Number(st.stopAt)||0);
+    if(st.running&&Number(st.startedAt)>0&&Number(st.startedAt)<=Date.now()+120000){
+     if(Date.now()-Number(st.seen||0)>MAX){elapsed+=Math.max(0,Math.floor((Number(st.seen)-Number(st.startedAt))/1000))}
+     else{running=true;startedAt=Number(st.startedAt);tick=setInterval(render,500)}
+    }
+    /* the time this device 'owes' the server was already counted by the device that did the study: keep the synced-total bookkeeping consistent */
+    try{const n1=totalFor(x=>x.date===today())+elapsed,sc=window.__f2sServerCompleted;if(sc&&sc.at!=null&&Number.isFinite(Number(sc.at)))sc.at=Number(sc.at)+(n1-n0)}catch(_){}
+    __rev=strev;__lastFp=__fp();
+    if(wasRunning!==running){try{window.__f2sGroupActivity?.(running?'studying':'break')}catch(_){}if(!running){try{window.__f2sServerTimerAdopted&&window.__f2sServerTimerAdopted(false)}catch(_){}}}
+    render();save2();
+    return true;
+   }catch(e){console.warn('[F2S] timer adopt failed',e);return false}
+  };
   setInterval(save2,2000);
   document.addEventListener('visibilitychange',()=>{save2();if(!document.hidden)render()});
   window.addEventListener('pagehide',save2);
@@ -31121,7 +31328,7 @@ $('f2ssPlans').addEventListener('click',e=>{const close=()=>$('f2ssPlans').query
  $('f2ssTasks').addEventListener('click',e=>{const startTodo=e.target.closest('[data-todo-start]');if(startTodo){const idx=Number(startTodo.dataset.todoStart);const timerButton=$('f2ssTaskTimers').querySelector(`[data-start-task=\"${idx}\"]`);if(timerButton){timerButton.click()}return}const closeAll=()=>$('f2ssTasks').querySelectorAll('.f2ss-task-menu-pop.open').forEach(x=>x.classList.remove('open'));const tm=e.target.closest('[data-todo-menu]');if(tm){const i=tm.dataset.todoMenu,p=$('f2ssTasks').querySelector(`[data-todo-pop="${i}"]`),was=p?.classList.contains('open');closeAll();if(p&&!was)p.classList.add('open');return}const sm=e.target.closest('[data-todo-submenu]');if(sm){const key=sm.dataset.todoSubmenu,p=$('f2ssTasks').querySelector(`[data-todo-subpop="${key}"]`),was=p?.classList.contains('open');closeAll();if(p&&!was)p.classList.add('open');return}const edit=e.target.closest('[data-todo-edit]');if(edit){closeAll();openTaskDialog('edit',Number(edit.dataset.todoEdit));return}const rem=e.target.closest('[data-todo-remove]');if(rem){closeAll();openTaskDialog('remove',Number(rem.dataset.todoRemove));return}const add=e.target.closest('[data-todo-add-sub]');if(add){closeAll();openTaskDialog('subtask',Number(add.dataset.todoAddSub));return}const se=e.target.closest('[data-todo-subedit]');if(se){const [i,j]=se.dataset.todoSubedit.split(':').map(Number);closeAll();const st=data.tasks[i]?.subTasks?.[j];if(st){const v=prompt('Edit sub task',st.text);if(v&&v.trim()){st.text=v.trim();save();render()}}return}const sr=e.target.closest('[data-todo-subremove]');if(sr){const [i,j]=sr.dataset.todoSubremove.split(':').map(Number);if(data.tasks[i]?.subTasks?.[j]&&confirm('Remove this sub task?')){data.tasks[i].subTasks.splice(j,1);save();render()}return}});
  document.addEventListener('click',e=>{if(!e.target.closest('#f2ssTasks .f2ss-task-menu-wrap'))$('f2ssTasks').querySelectorAll('.f2ss-task-menu-pop.open').forEach(x=>x.classList.remove('open'))});
  document.addEventListener('click',e=>{if(!e.target.closest('#f2ssTaskTimers .f2ss-task-menu-wrap'))document.querySelectorAll('#f2ssTaskTimers .f2ss-task-menu-pop.open').forEach(x=>x.classList.remove('open'))});
-$('f2ssTaskTimers').addEventListener('click',e=>{const menu=e.target.closest('[data-task-menu]');if(menu){const i=menu.dataset.taskMenu,pop=$('f2ssTaskTimers').querySelector(`[data-task-pop="${i}"]`),wasOpen=!!pop?.classList.contains('open');$('f2ssTaskTimers').querySelectorAll('.f2ss-task-menu-pop').forEach(x=>x.classList.remove('open'));if(pop&&!wasOpen)pop.classList.add('open');return}if(e.target.closest('[data-total-menu]')){$('f2ssTaskTimers').querySelector('[data-total-pop]')?.classList.toggle('open');return}if(e.target.closest('[data-open-stats]')){document.querySelector('[data-study-tab="statistics"]')?.click();return}const edit=e.target.closest('[data-edit-task]');if(edit){openTaskDialog('edit',Number(edit.dataset.editTask));return}const remove=e.target.closest('[data-remove-task]');if(remove){openTaskDialog('remove',Number(remove.dataset.removeTask));return}const addSub=e.target.closest('[data-add-subtask]');if(addSub){openTaskDialog('subtask',Number(addSub.dataset.addSubtask));return}const subCheck=e.target.closest('[data-subtask-check]');if(subCheck){const [ti,si]=subCheck.dataset.subtaskCheck.split(':').map(Number),st=data.tasks[ti]?.subTasks?.[si];if(st){st.done=subCheck.checked;save();render()}return}const b=e.target.closest('[data-start-task]');if(!b)return;const task=data.tasks[Number(b.dataset.startTask)];if(!task||task.done)return;if(running&&activeTaskText===task.text){const stoppedSeconds=current(),stoppedAt=Date.now(),stoppedStart=startedAt;pause();if(stoppedSeconds>0){data.sessions.push({subject:task.text,seconds:stoppedSeconds,date:today(),at:stoppedAt,startedAt:stoppedStart,color:activeTaskColor||task.color||''});save()}elapsed=0;activeTaskText=task.text;activeTaskColor=task.color||activeTaskColor||'';render();return}if(running&&activeTaskText!==task.text){const priorSeconds=current(),priorSubject=activeTaskText||'Focused study';pause();if(priorSeconds>0){data.sessions.push({subject:priorSubject,seconds:priorSeconds,date:today(),at:Date.now(),color:activeTaskColor||taskColorForSubject(priorSubject,today())||''});save()}elapsed=0}else if(!running&&elapsed>0&&activeTaskText&&activeTaskText!==task.text){const priorSeconds=elapsed;data.sessions.push({subject:activeTaskText,seconds:priorSeconds,date:today(),at:Date.now(),color:activeTaskColor||taskColorForSubject(activeTaskText,today())||''});save();elapsed=0}activeTaskText=task.text;activeTaskColor=task.color||'';document.querySelectorAll('[data-study-tab]').forEach(x=>x.classList.toggle('active',x.dataset.studyTab==='timer'));document.querySelectorAll('[data-study-panel]').forEach(x=>x.classList.toggle('active',x.dataset.studyPanel==='timer'));if(!running)start();render()});
+$('f2ssTaskTimers').addEventListener('click',e=>{const menu=e.target.closest('[data-task-menu]');if(menu){const i=menu.dataset.taskMenu,pop=$('f2ssTaskTimers').querySelector(`[data-task-pop="${i}"]`),wasOpen=!!pop?.classList.contains('open');$('f2ssTaskTimers').querySelectorAll('.f2ss-task-menu-pop').forEach(x=>x.classList.remove('open'));if(pop&&!wasOpen)pop.classList.add('open');return}if(e.target.closest('[data-total-menu]')){$('f2ssTaskTimers').querySelector('[data-total-pop]')?.classList.toggle('open');return}if(e.target.closest('[data-open-stats]')){document.querySelector('[data-study-tab="statistics"]')?.click();return}const edit=e.target.closest('[data-edit-task]');if(edit){openTaskDialog('edit',Number(edit.dataset.editTask));return}const remove=e.target.closest('[data-remove-task]');if(remove){openTaskDialog('remove',Number(remove.dataset.removeTask));return}const addSub=e.target.closest('[data-add-subtask]');if(addSub){openTaskDialog('subtask',Number(addSub.dataset.addSubtask));return}const subCheck=e.target.closest('[data-subtask-check]');if(subCheck){const [ti,si]=subCheck.dataset.subtaskCheck.split(':').map(Number),st=data.tasks[ti]?.subTasks?.[si];if(st){st.done=subCheck.checked;save();render()}return}const b=e.target.closest('[data-start-task]');if(!b)return;const task=data.tasks[Number(b.dataset.startTask)];if(!task||task.done)return;if(running&&activeTaskText===task.text){const stoppedSeconds=current(),stoppedAt=Date.now(),stoppedStart=startedAt;pause();if(stoppedSeconds>0){data.sessions.push({subject:task.text,seconds:stoppedSeconds,date:today(),at:stoppedAt,pid:pendingPid||newPid(),startedAt:stoppedStart,color:activeTaskColor||task.color||''});save()}elapsed=0;pendingPid='';activeTaskText=task.text;activeTaskColor=task.color||activeTaskColor||'';render();return}if(running&&activeTaskText!==task.text){const priorSeconds=current(),priorSubject=activeTaskText||'Focused study';pause();if(priorSeconds>0){data.sessions.push({subject:priorSubject,seconds:priorSeconds,date:today(),at:Date.now(),pid:pendingPid||newPid(),color:activeTaskColor||taskColorForSubject(priorSubject,today())||''});save()}elapsed=0;pendingPid=''}else if(!running&&elapsed>0&&activeTaskText&&activeTaskText!==task.text){const priorSeconds=elapsed;data.sessions.push({subject:activeTaskText,seconds:priorSeconds,date:today(),at:Date.now(),pid:pendingPid||newPid(),color:activeTaskColor||taskColorForSubject(activeTaskText,today())||''});save();elapsed=0;pendingPid=''}activeTaskText=task.text;activeTaskColor=task.color||'';document.querySelectorAll('[data-study-tab]').forEach(x=>x.classList.toggle('active',x.dataset.studyTab==='timer'));document.querySelectorAll('[data-study-panel]').forEach(x=>x.classList.toggle('active',x.dataset.studyPanel==='timer'));if(!running)start();render()});
  if($('f2ssPlanDate')){$('f2ssPlanDate').min=today();$('f2ssPlanDate').value=today();}
 
  $('f2ssPlans').addEventListener('click',e=>{const b=e.target.closest('[data-delete-plan]');if(!b)return;data.plans.splice(Number(b.dataset.deletePlan),1);save();render()});
@@ -35239,7 +35446,7 @@ async function egDeleteGroup(id,ownerId){
  const dayKey=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
  let serverSeconds=0,activeAt=null,lastRunning=null,lastAction=0,ready=false,busy=false,queuedAction=null,lastLiveSeconds=0,lastLiveDay='';let retryAction=null;
  /* The last server answer is kept on this device (with how much this device had studied at that moment), so an offline pause / reload never shows an older total. */
- const SRV_K='f2s_srv_today_rpc_cache',SETP_K='f2s_srv_set_pending_rpc_cache';
+ const SRV_K='f2s_srv_today_rpc_cache_v2',SETP_K='f2s_srv_set_pending_rpc_cache';
  /* 'at' = how much of this device's own study the server has already counted. A plain read / start never moves it, and a stop / import
     that did not raise the server total does not either, so unsent (offline) study can never fall out of the displayed total. */
  const snapAt=(action,prev,atBefore,newSec)=>{
@@ -35277,7 +35484,7 @@ async function egDeleteGroup(id,ownerId){
    const {data,error}=await sb.rpc('f2s_shared_timer_action',{p_action:action,p_date:dayKey(),p_import_seconds:action==='set'?Math.max(0,Math.floor(Number(window.__f2sSetSeconds)||0)):action==='import'?Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0)):(action==='stop'?Math.max(0,Math.floor(Number(window.__f2sPendingStopSec)||0)):(action==='start'?Math.max(0,Math.min(21600,Math.floor(Number(window.__f2sMainTimerState?.()?.segment)||0))):null))});
    if(error)throw error;
    const row=Array.isArray(data)?data[0]:data;
-   if(row){serverSeconds=Math.max(0,Number(row.completed_seconds)||0);activeAt=row.active_started_at||null;ready=true;lastAction=Date.now();window.__f2sServerCompleted={sec:serverSeconds,day:dayKey(),at:snapAt(action,prevSc,atBefore,serverSeconds)};persistSrv();try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}if(action==='start'||action==='stop'){if(retryAction===action)retryAction=null}if(action==='stop'){window.__f2sPendingStopSec=0;try{window.__f2sPersistMainTimer?.()}catch(_){}setTimeout(()=>{reconcile().catch(()=>{})},400)}}
+   if(row){serverSeconds=Math.max(0,Number(row.completed_seconds)||0);activeAt=row.active_started_at||null;ready=true;lastAction=Date.now();window.__f2sServerCompleted={sec:serverSeconds,day:dayKey(),at:snapAt(action,prevSc,Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0))/* measured AFTER the reply: sessions merged while waiting must not be counted twice */,serverSeconds)};persistSrv();try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}if(action==='start'||action==='stop'){if(retryAction===action)retryAction=null}if(action==='stop'){window.__f2sPendingStopSec=0;try{window.__f2sPersistMainTimer?.()}catch(_){}setTimeout(()=>{reconcile().catch(()=>{})},400)}}
    return row;
   }catch(e){console.warn('[F2S shared timer]',action,e);try{if(/jwt|expired|invalid token|not authenticated|401/i.test(String((e&&(e.message||e.code||e.details))||e)))authFail=true}catch(_){}if(action==='start'||action==='stop')retryAction=action;return null}
   finally{busy=false;if(queuedAction){const q=queuedAction;queuedAction=null;call(q);}}
@@ -35288,11 +35495,10 @@ async function egDeleteGroup(id,ownerId){
     Server import uses GREATEST(), so this can only ever raise the total, never double count. */
  async function reconcile(){
   if(!ready)return;
+  try{await window.__f2sPullStudy?.(true)}catch(_){}
   const lp=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
   if(lp>serverSeconds+1)await call('import');
-  /* OFFLINE FIX 7: server must never stay below what this device shows (paused + online only) */
-  try{const hw=Math.floor(Number(window.__f2sHWGet?.())||0),mt=window.__f2sMainTimerState?.();
-   if(hw>serverSeconds+1&&!(mt&&mt.running)&&!(window.f2sNet&&window.f2sNet.offline)&&navigator.onLine)await window.__f2sServerSetToday(hw)}catch(_){}
+  /* The high-water mark is never pushed to the server: a stale device would bring deleted time back. */
  }
  async function poll(){
   if(window.f2sNet&&window.f2sNet.offline)return;const mt=window.__f2sMainTimerState?.();if(!mt)return;
@@ -35325,15 +35531,31 @@ async function egDeleteGroup(id,ownerId){
    try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}
    return null;
   }
+  /* Delete/edit fix: show + keep the new (lower) total right away. Without this, the old cached server total kept feeding the never-goes-down high-water mark while the request was in flight, and the old bigger time came back. */
+  window.__f2sServerCompleted={sec:want,day:dayKey(),at:want};persistSrv();try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}
+  /* LOGOUT FIX: mark the edit as unsent until the server confirms it, so a quick logout / app close cannot lose it. */
+  try{localStorage.setItem(SETP_K,'1')}catch(_){}
   for(let i=0;i<30&&busy;i++)await new Promise(r=>setTimeout(r,150));
+  try{await window.__f2sPushStudyNow?.()}catch(_){}
+  await idle();
   window.__f2sSetSeconds=want;
   const row=await call('set');
+  if(row){window.__f2ssMarkAdjust?.();try{await window.__f2sPushStudyNow?.()}catch(_){}}
   try{if(row)localStorage.removeItem(SETP_K);else localStorage.setItem(SETP_K,'1')}catch(_){}
   return row;
  };
  /* Back online: align start/stop with the server, send the study done offline, refresh the total. Safe to call any time. */
  let syncing=null;const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
  const idle=async()=>{for(let i=0;i<60&&busy;i++)await sleepMs(100)};
+ /* LOGOUT FIX: send any unsent delete/edit to the server before the session is closed. */
+ window.__f2sServerFlushNow=async function(){
+  try{
+   if((window.f2sNet&&window.f2sNet.offline)||!navigator.onLine)return false;
+   await idle();
+   if(localStorage.getItem(SETP_K)==='1'){await window.__f2sServerSetToday(Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0)))}
+   await idle();return true;
+  }catch(e){return false}
+ };
  window.__f2sServerSyncNow=function(){
   if(syncing)return syncing;
   syncing=(async()=>{
@@ -35372,19 +35594,39 @@ async function egDeleteGroup(id,ownerId){
   /* OFFLINE FIX 6: after going back online the server must hold at least the total this device was showing offline (never lowers it). */
   window.__f2sEnsureServerTotal=async function(want){
    try{
-    want=Math.max(0,Math.floor(Number(want)||0));if(!want)return true;
+    try{await window.__f2sPullStudy?.(true)}catch(_){}
+    want=Math.min(Math.max(0,Math.floor(Number(want)||0)),Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0)));if(!want)return true;
     if(window.f2sNet&&window.f2sNet.offline)return false;
     await idle();const row=await call('read');if(!row)return false;
     if(serverSeconds+1<want){await window.__f2sServerSetToday(want);await idle();await call('read')}
     return true;
    }catch(e){return false}
   };
+  /* After another device changed today's sessions: read the real server total, then set the high-water mark to exactly max(this device's saved study, server). Never pushes anything to the server. */
+  window.__f2sServerRebase=async function(){
+   try{
+    if(window.f2sNet&&window.f2sNet.offline)return false;
+    if(!navigator.onLine)return false;
+    await idle();const row=await call('read');if(!row)return false;
+    const lp=Math.max(0,Math.floor(Number(window.__f2sReconcileTotal?.())||0));
+    if(window.__f2sServerCompleted)window.__f2sServerCompleted.at=lp;persistSrv();
+    window.__f2sHWSet&&window.__f2sHWSet(Math.max(lp,serverSeconds),true);
+    try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}
+    return true;
+   }catch(e){return false}
+  };
+  window.__f2sServerTimerAdopted=function(r){lastRunning=!!r};
   window.__f2sServerResetToday=async function(){
   try{window.__f2ssSnapReset&&window.__f2ssSnapReset()}catch(_){}
   try{window.__f2sHWSet&&window.__f2sHWSet(0,true)}catch(_){}
+  /* Delete-all fix: zero the cached server total right away. While the request was in flight the old bigger cached total kept feeding the high-water mark and was pushed back as 'Synced from your account'. */
+  window.__f2sServerCompleted={sec:0,day:dayKey(),at:0};persistSrv();try{window.dispatchEvent(new Event('f2s:server-timer-updated'))}catch(_){}
   for(let i=0;i<30&&busy;i++)await new Promise(r=>setTimeout(r,150));
+  try{await window.__f2sPushStudyNow?.()}catch(_){}
+  await idle();
   const row=await call('reset');
-  if(row){const mt=window.__f2sMainTimerState?.();if(mt?.running)await call('start');}
+  if(!row){try{localStorage.setItem(SETP_K,'1')}catch(_){}}
+  if(row){window.__f2ssMarkAdjust?.();try{await window.__f2sPushStudyNow?.()}catch(_){}const mt=window.__f2sMainTimerState?.();if(mt?.running)await call('start');}
   return row;
  };
  migrateLegacyWhenReady();setInterval(poll,1500);setInterval(applyDisplay,1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
@@ -38506,6 +38748,15 @@ new MutationObserver(sched).observe(document.documentElement,{childList:true,sub
 })();
 </script>
 
+<style id="f2s-study-log-ux">
+#f2sStudySystemPage .f2ss-log-dot{flex:none;width:10px;height:10px;border-radius:50%}
+#f2sStudySystemPage .f2ss-session strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+#f2sStudySystemPage .f2ss-session-main b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#f2sStudySystemPage .f2ss-session-main small{display:block;margin-top:3px;opacity:.65}
+#f2sStudySystemPage .f2ss-task-menu{min-width:40px;min-height:40px}
+#f2ssUndo{position:fixed;left:16px;right:16px;bottom:calc(88px + env(safe-area-inset-bottom,0px));max-width:420px;margin:auto;z-index:2147483000;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 8px 8px 16px;border-radius:12px;background:#eef5f0;color:#10201a;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+#f2ssUndo button{min-height:40px;padding:0 16px;border:0;border-radius:8px;background:#08705d;color:#fff;font-weight:700}
+</style>
 </body>
 
 <style id="f2ss-time-picker-overflow-fix-v4">
