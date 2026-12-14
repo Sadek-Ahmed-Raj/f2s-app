@@ -10,6 +10,27 @@
 #f2sBootSplash i::after{content:"";position:absolute;top:0;bottom:0;left:0;width:40%;background:#e8c27a;animation:f2sBootBar 1s ease-in-out infinite}
 @keyframes f2sBootBar{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
 </style>
+<script id="f2s-day-start">
+/* Custom day start (admin controlled). A "study day" runs from day-start to the next day-start, e.g. 04:00 -> 03:59. */
+(function(){
+ var K='f2s_day_start_min';
+ function read(){try{var v=parseInt(localStorage.getItem(K),10);return isFinite(v)&&v>=0&&v<1440?v:0}catch(e){return 0}}
+ window.__f2sDayStartMin=read();
+ window.__f2sDayNow=function(t){return new Date((t==null?Date.now():t)-window.__f2sDayStartMin*60000)};
+ window.__f2sDayKeyAt=function(t){var d=window.__f2sDayNow(t),z=function(n){return('0'+n).slice(-2)};return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())};
+ window.__f2sDayBoundaryAfter=function(t){var o=window.__f2sDayStartMin*60000,d=new Date(t-o);d.setHours(24,0,0,0);return d.getTime()+o};
+ window.__f2sSetDayStart=function(min){min=Math.max(0,Math.min(1439,parseInt(min,10)||0));var ch=min!==window.__f2sDayStartMin;window.__f2sDayStartMin=min;try{localStorage.setItem(K,String(min))}catch(e){}if(ch){try{window.dispatchEvent(new CustomEvent('f2s:daystart',{detail:{min:min}}))}catch(e){}}return ch};
+ window.__f2sLoadDayStart=function(){var sb=window.f2sSupabase;if(!sb||typeof sb.rpc!=='function')return Promise.resolve(false);
+  return Promise.resolve(sb.rpc('f2s_get_day_settings')).then(function(r){var t=r&&!r.error&&r.data&&r.data.day_start_time,m=/^(\d{1,2}):(\d{2})/.exec(String(t||''));if(!m)return false;return window.__f2sSetDayStart(+m[1]*60+ +m[2])}).catch(function(){return false})};
+ var n=0,iv=setInterval(function(){if(window.f2sSupabase&&typeof window.f2sSupabase.rpc==='function'){clearInterval(iv);window.__f2sLoadDayStart()}else if(++n>120)clearInterval(iv)},500);
+ try{window.addEventListener('f2s:supabase-ready',function(){window.__f2sLoadDayStart()});window.addEventListener('f2s:auth-changed',function(){window.__f2sLoadDayStart()})}catch(e){}
+ document.addEventListener('visibilitychange',function(){if(!document.hidden)window.__f2sLoadDayStart()});
+ /* When the study day rolls over (or the day start changes) drop the cached server date so every module falls back to the new study day */
+ var lastKey=window.__f2sDayKeyAt();
+ function roll(){var k=window.__f2sDayKeyAt();if(k!==lastKey){lastKey=k;window.__f2sServerDate=null;try{window.dispatchEvent(new CustomEvent('f2s:newday',{detail:{day:k}}))}catch(e){}}}
+ setInterval(roll,30000);window.addEventListener('f2s:daystart',roll);
+})();
+</script>
 <script id="f2s-boot-splash-js">
 /* Cover the half-built screen while the app starts; lift it as soon as the real first screen is ready. */
 (function(){
@@ -191,7 +212,7 @@
  /* ---------- helpers ---------- */
  function safeReload(){try{var t=+sessionStorage.getItem('f2s_rl')||0;if(Date.now()-t<60000)return false;sessionStorage.setItem('f2s_rl',String(Date.now()))}catch(e){}location.reload();return true}
  function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}return null}
- function dayKey(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+ function dayKey(){var d=(window.__f2sDayNow?window.__f2sDayNow():new Date());return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
  function studyNow(){try{var f=window.__f2sTodayStudyTotal;if(typeof f==='function')return Math.max(0,Math.floor(Number(f())||0));var g=window.__f2sGetStudyDayData&&window.__f2sGetStudyDayData(dayKey());return Math.max(0,Math.floor(Number(g&&g.studySeconds)||0))}catch(e){return 0}}
  function dayKeyOf(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
  function dayTotal(k){try{if(k===dayKey())return studyNow();var g=window.__f2sGetStudyDayData&&window.__f2sGetStudyDayData(k);return Math.max(0,Math.floor(Number(g&&g.studySeconds)||0))}catch(e){return 0}}
@@ -12971,7 +12992,7 @@ body{overflow-x:hidden}
 </style>
 <script id="f2s-admin-clean-v28-js">
 (function(){
-  const $=id=>document.getElementById(id); const dhakaNow=()=>new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Dhaka'})); const anchorMonday=new Date(2026,8,14); const todayDhaka=dhakaNow(); const todayMonday=new Date(todayDhaka.getFullYear(),todayDhaka.getMonth(),todayDhaka.getDate());todayMonday.setDate(todayMonday.getDate()-((todayMonday.getDay()+6)%7)); let sb=null, mode='t5', week=Math.max(1,Math.min(520,43+Math.floor((todayMonday-anchorMonday)/604800000))), t5=[], fcb=[], studyRows=[];
+  const $=id=>document.getElementById(id); const dhakaNow=()=>new Date((window.__f2sDayNow?window.__f2sDayNow():new Date()).toLocaleString('en-US',{timeZone:'Asia/Dhaka'})); const anchorMonday=new Date(2026,8,14); const todayDhaka=dhakaNow(); const todayMonday=new Date(todayDhaka.getFullYear(),todayDhaka.getMonth(),todayDhaka.getDate());todayMonday.setDate(todayMonday.getDate()-((todayMonday.getDay()+6)%7)); let sb=null, mode='t5', week=Math.max(1,Math.min(520,43+Math.floor((todayMonday-anchorMonday)/604800000))), t5=[], fcb=[], studyRows=[];
   const MAX_WEEK=520,clampWeek=v=>Math.max(1,Math.min(MAX_WEEK,Math.round(Number(v))||1));
   let latestPub=0,weekManual=false,customWeekMode=false;
   const calWeek=()=>43+Math.floor((todayMonday-anchorMonday)/604800000);
@@ -14436,7 +14457,7 @@ body.f2s-challenge-open{overflow:hidden}body.f2s-challenge-open #root{visibility
     'silver-15-20':{medal_target_days:15,medal_deadline_days:20,unlock_target_days:20,unlock_deadline_days:20,auto_restart:false},
     'gold-30-40':{medal_target_days:30,medal_deadline_days:45,unlock_target_days:30,unlock_deadline_days:45,auto_restart:false}
   };
-  const globalSettingsResult=await window.f2sSupabase.rpc('f2s_get_global_t5_settings');if(globalSettingsResult.error)throw globalSettingsResult.error;const globalSettings=globalSettingsResult.data||{};
+  const globalSettingsResult=await window.f2sSupabase.rpc('f2s_get_global_t5_settings');if(globalSettingsResult.error)throw globalSettingsResult.error;const globalSettings=globalSettingsResult.data||{};try{await window.__f2sLoadDayStart?.()}catch(_){}
   state.challenges=(dbChallenges.data||[]).filter(x=>x.status!=='archived').map(x=>{const alias=localChallengeIdFromDb(x);const base=challengeById(alias)||{};const milestone=milestoneConfigById.get(String(x.id))||milestoneDefaults[x.slug]||null;return {...base,id:alias,dbId:x.id,slug:x.slug,title:x.title,kind:x.slug==='f2s-id'?'id':(x.medal_type||x.kind||'custom'),required:x.required_days,total:x.cycle_duration_days||x.total_days,start:x.availability_start||'',end:x.availability_end||'',locked:!!x.admin_locked,milestone,normalAccessEnabled:x.normal_access_enabled!==false,codeAccessEnabled:x.code_access_enabled!==false,keyAccessEnabled:x.key_access_enabled===true,custom:String(x.slug||'').startsWith('custom-'),description:base.description||'Special challenge'};});
   const challengeRows=state.challenges.filter(c=>coreIds.includes(c.id)||c.custom===true);
   const requestCardItems=await Promise.all(idRequests.map(async r=>{
@@ -14461,6 +14482,7 @@ body.f2s-challenge-open{overflow:hidden}body.f2s-challenge-open #root{visibility
   const pendingRequestCards=requestCardItems.filter((_,i)=>String(idRequests[i]?.status||'pending').toLowerCase()==='pending').join('');
   const approvedRequestCards=requestCardItems.filter((_,i)=>String(idRequests[i]?.status||'pending').toLowerCase()!=='pending').join('');
   shell.innerHTML=`<div class="f2s-ch-wrap f2s-admin-console"><header class="f2s-ch-top"><div class="f2s-ch-brand"><div class="f2s-ch-mark f2s-shared-brand-mark"><img decoding="async" src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><b>F2S CHALLENGE CONTROL</b><small>CHALLENGES · IDENTITY · REWARDS</small></div></div><button class="f2s-ch-btn" id="chAdminBack">← Challenge</button></header>
+  <section class="f2s-ch-card" style="margin-bottom:16px"><div class="f2s-ch-kicker">05 · GLOBAL T5 CHECK-IN WINDOW</div><h2 style="margin:8px 0">Calendar access hours</h2><p class="f2s-ch-note">These hours apply to the single T5 calendar for every member. The setting stays active every day until an admin changes it.</p><form id="f2sGlobalSettingsForm" class="f2s-ch-profile-grid"><label class="f2s-ch-field">Opens at<input type="time" name="open_time" required value="${esc(String(globalSettings.open_time||globalSettings.checkin_open_time||'00:00').slice(0,5))}"></label><label class="f2s-ch-field">Closes at<input type="time" name="close_time" required value="${esc(String(globalSettings.close_time||globalSettings.checkin_close_time||'23:59').slice(0,5))}"></label><label class="f2s-ch-field">Closing day<select name="close_day_offset"><option value="0" ${Number(globalSettings.close_day_offset||0)===0?'selected':''}>Same day</option><option value="1" ${Number(globalSettings.close_day_offset||0)===1?'selected':''}>Next day (overnight)</option></select></label><button class="f2s-ch-btn primary" type="submit">Save Global Calendar hours</button></form><p class="f2s-ch-note">Timezone: ${esc(globalSettings.timezone||'Asia/Dhaka')}. Overnight mode is for a window such as 8:00 PM to 1:00 AM next day.</p></section><section class="f2s-ch-card" style="margin-bottom:16px"><div class="f2s-ch-kicker">06 · STUDY DAY START</div><h2 style="margin:8px 0">Day start time</h2><p class="f2s-ch-note">A new study day (timer total, T5 tasks, study stats) begins at this time and the previous day runs until one minute before it. Example: 04:00 AM means 3:59 AM still counts as the previous day.</p><form id="f2sDayStartForm" class="f2s-ch-profile-grid"><label class="f2s-ch-field">Day starts at<input type="time" name="day_start" required value="${String(Math.floor((window.__f2sDayStartMin||0)/60)).padStart(2,'0')}:${String((window.__f2sDayStartMin||0)%60).padStart(2,'0')}"></label><button class="f2s-ch-btn primary" type="submit">Save day start</button><button class="f2s-ch-btn" type="button" id="f2sDayStartReset">Reset to 12:00 AM</button></form><p class="f2s-ch-note">Currently: day runs ${(()=>{const m=window.__f2sDayStartMin||0,f=x=>{const h=Math.floor(x/60)%24,mm=x%60;return (h%12||12)+':'+String(mm).padStart(2,'0')+' '+(h<12?'AM':'PM')};return f(m)+' to '+f((m+1439)%1440)})()}. Uses each member\'s device time (Asia/Dhaka for most members).</p></section>
   <section class="f2s-ch-card" style="margin-bottom:16px"><div class="f2s-ch-kicker">01 · CHALLENGE MANAGEMENT</div><h1 style="margin:8px 0">Four core challenges</h1><p class="f2s-ch-note">F2S ID, Bronze, Silver and Gold are continuous core challenges and do not use availability start/end dates. Set medal targets, medal deadlines, next-challenge unlock targets and unlock deadlines for the medal challenges. Special and custom challenges keep their own start/end dates.</p><div id="f2sCoreChallengeRows">${challengeRows.filter(c=>coreIds.includes(c.id)).map(c=>{const milestone=['bronze-7-10','silver-15-20','gold-30-40'].includes(String(c.id||''));const m=c.milestone||{};return `<form class="f2s-admin-challenge-form" data-id="${esc(c.id)}" data-db-id="${esc(c.dbId||'')}" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;padding:13px 0;border-bottom:1px solid #ffffff16"><label class="f2s-ch-field">Challenge name<input name="title" required maxlength="100" value="${esc(c.title||'')}"></label>${milestone?`<label class="f2s-ch-field">Medal target days<input name="medal_target" type="number" min="1" max="366" required value="${Number(m.medal_target_days)||Number(c.required)||1}"></label><label class="f2s-ch-field">Medal deadline days<input name="medal_deadline" type="number" min="1" max="366" required value="${Number(m.medal_deadline_days)||Number(c.total)||1}"></label><label class="f2s-ch-field">Unlock target days<input name="unlock_target" type="number" min="1" max="366" required value="${Number(m.unlock_target_days)||Number(c.required)||1}"></label><label class="f2s-ch-field">Unlock deadline days<input name="unlock_deadline" type="number" min="1" max="366" required value="${Number(m.unlock_deadline_days)||Number(c.total)||1}"></label>`:`<label class="f2s-ch-field">T5 target<input name="required" type="number" min="1" required value="${Number(c.required)||1}"></label><label class="f2s-ch-field">Cycle days<input name="total" type="number" min="1" required value="${Number(c.total)||1}"></label>`}<label class="f2s-ch-field">Admin access<select name="locked"><option value="false" ${c.locked?'':'selected'}>Available / automatic rules</option><option value="true" ${c.locked?'selected':''}>Admin locked</option></select></label><button class="f2s-ch-btn primary" type="submit">Save ${esc(c.id==='f2s-id'?'Identity':c.id==='bronze-7-10'?'Bronze':c.id==='silver-15-20'?'Silver':c.id==='gold-30-40'?'Gold':'Challenge')}</button></form>`}).join('')}</div><p id="f2sChallengeAdminStatus" class="f2s-ch-note" role="status">Core challenge settings are saved to the F2S server. Custom challenges can be created, edited, locked or archived here.</p></section>
   <section class="f2s-ch-card" style="margin-bottom:16px"><div class="f2s-ch-kicker">02 · SPECIAL CHALLENGES</div><h2 style="margin:8px 0">Create a custom challenge</h2><p class="f2s-ch-note">Example: Ramadan Special Challenge for 30 days. Set the challenge window, T5 target and total duration.</p><form id="f2sSpecialChallengeForm" class="f2s-ch-profile-grid"><label class="f2s-ch-field">Challenge name<input name="title" required maxlength="100" placeholder="Ramadan Special Challenge"></label><label class="f2s-ch-field">Required T5 days<input name="required" type="number" min="1" value="20" required></label><label class="f2s-ch-field">Duration (days)<input name="total" type="number" min="1" value="30" required></label><label class="f2s-ch-field">Start date<input name="start" type="date" value="${dateKey()}" required></label><label class="f2s-ch-field">End date<input name="end" type="date" required></label><div class="f2s-special-access-options" style="grid-column:1/-1"><strong>Challenge access methods</strong><label><input type="checkbox" name="normal_access" checked> Normal access</label><label><input type="checkbox" name="code_access" checked> Unlock with code</label><label><input type="checkbox" name="key_access"> 🗝️ Unlock with key</label></div><button class="f2s-ch-btn primary" type="submit">＋ Create special challenge</button></form><div id="f2sSpecialChallengeList" style="margin-top:14px">${challengeRows.filter(c=>!coreIds.includes(c.id)).map(c=>`<form class="f2s-admin-challenge-form" data-id="${esc(c.id)}" data-db-id="${esc(c.dbId||'')}" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:9px;padding:12px 0;border-bottom:1px solid #ffffff16"><label class="f2s-ch-field">Name<input name="title" required value="${esc(c.title||'')}"></label><label class="f2s-ch-field">Target<input name="required" type="number" min="1" required value="${Number(c.required)||1}"></label><label class="f2s-ch-field">Duration<input name="total" type="number" min="1" required value="${Number(c.total)||1}"></label><label class="f2s-ch-field">Start<input name="start" type="date" required value="${esc(c.start||'')}"></label><label class="f2s-ch-field">End<input name="end" type="date" required value="${esc(c.end||'')}"></label><label class="f2s-ch-field">Admin access lock<select name="locked"><option value="false" ${c.locked?'':'selected'}>Published · access methods active</option><option value="true" ${c.locked?'selected':''}>Locked · hide all access methods</option></select></label><p class="f2s-ch-note" style="grid-column:1/-1;margin:-2px 0 4px">Access methods below appear on member cards only when this challenge is Published. Locked overrides Normal, Code and Key access.</p><div class="f2s-special-access-options" style="grid-column:1/-1"><strong>Access methods</strong><label><input type="checkbox" name="normal_access" ${c.normalAccessEnabled!==false?'checked':''}> Normal access</label><label><input type="checkbox" name="code_access" ${c.codeAccessEnabled!==false?'checked':''}> Unlock with code</label><label><input type="checkbox" name="key_access" ${c.keyAccessEnabled===true?'checked':''}> 🗝️ Unlock with key</label></div><button class="f2s-ch-btn primary" type="submit">Save</button><button class="f2s-ch-btn" type="button" data-delete-challenge="${esc(c.id)}">Delete</button></form>`).join('')||'<p class="f2s-ch-note">No special challenges created yet.</p>'}</div><div class="f2s-special-code-panel"><div class="f2s-ch-kicker">SPECIAL CHALLENGE ACCESS CODES · SHARED OR PERSONAL</div><form id="f2sSpecialCodeForm" class="f2s-ch-profile-grid"><label class="f2s-ch-field">Challenge<select name="challenge_id" required>${challengeRows.filter(c=>c.custom).map(c=>`<option value="${esc(c.dbId)}">${esc(c.title)}</option>`).join('')}</select></label><label class="f2s-ch-field">Code<input name="code" required maxlength="40" placeholder="Create a challenge access code"></label><label class="f2s-ch-field">Access type<select name="access_type"><option value="global">Shared code · any member can use once</option><option value="personal">Personal code · only one assigned member</option></select></label><label class="f2s-ch-field">Assigned member User ID · personal only<input name="assigned_user_id" placeholder="Auth User UUID"></label><button class="f2s-ch-btn primary" type="submit">Create special code</button></form><p class="f2s-ch-note">Each member can unlock one cycle with a code. Shared codes can be used by multiple members; personal codes are restricted to the selected member.</p></div></section>
   <section class="f2s-ch-card f2s-id-request-admin-queue"><div class="f2s-ch-kicker">03 · DEDICATED IDENTITY REQUESTS</div><div class="f2s-id-request-queue-head"><div><h2 style="margin:8px 0">F2S ID verification queue</h2><p class="f2s-ch-note">Review member identity, Gmail and actual 4-day T5 records before assigning an ID.</p></div><div class="f2s-id-last-available"><small>LAST AVAILABLE ID</small><strong>${esc(lastAvailableId)}</strong><span>${availableIdSorted.length} available in Registry</span></div></div><div class="f2s-id-requests f2s-id-requests-pending">${pendingRequestCards||'<p class="f2s-ch-note">No pending ID requests.</p>'}</div><details class="f2s-approved-requests"><summary>Approved requests · ${requestCardItems.length-idRequests.filter(x=>String(x.status||'pending').toLowerCase()==='pending').length} <span>Show / hide</span></summary><div class="f2s-id-requests f2s-id-requests-approved">${approvedRequestCards||'<p class="f2s-ch-note">No approved requests yet.</p>'}</div></details></section>
@@ -14474,8 +14496,11 @@ body.f2s-challenge-open{overflow:hidden}body.f2s-challenge-open #root{visibility
     </article>`).join('')||'<p class="f2s-ch-note">No Directory records found.</p>'}</div>
     <p class="f2s-ch-note" style="margin-top:10px">Changing an assigned ID updates its Directory/Registry identity and the member profile through an admin-only server function. Deleting an ID physically removes its Directory and Registry records while preserving audit history. The ID becomes reusable for a future new-member approval. Previous FCB Star history remains detached and is never transferred to the next member.</p>
   </section>
-  <section class="f2s-ch-card" style="margin-top:16px"><div class="f2s-ch-kicker">05 · GLOBAL T5 CHECK-IN WINDOW</div><h2 style="margin:8px 0">Calendar access hours</h2><p class="f2s-ch-note">These hours apply to the single T5 calendar for every member. The setting stays active every day until an admin changes it.</p><form id="f2sGlobalSettingsForm" class="f2s-ch-profile-grid"><label class="f2s-ch-field">Opens at<input type="time" name="open_time" required value="${esc(String(globalSettings.open_time||globalSettings.checkin_open_time||'00:00').slice(0,5))}"></label><label class="f2s-ch-field">Closes at<input type="time" name="close_time" required value="${esc(String(globalSettings.close_time||globalSettings.checkin_close_time||'23:59').slice(0,5))}"></label><label class="f2s-ch-field">Closing day<select name="close_day_offset"><option value="0" ${Number(globalSettings.close_day_offset||0)===0?'selected':''}>Same day</option><option value="1" ${Number(globalSettings.close_day_offset||0)===1?'selected':''}>Next day (overnight)</option></select></label><button class="f2s-ch-btn primary" type="submit">Save Global Calendar hours</button></form><p class="f2s-ch-note">Timezone: ${esc(globalSettings.timezone||'Asia/Dhaka')}. Overnight mode is for a window such as 8:00 PM to 1:00 AM next day.</p></section></div>`;
+  </div>`;
   $('chAdminBack').onclick=()=>{history.pushState({f2sType:'page',f2sPage:'challenge'},'','#/challenge');window.__f2sCurrentPage='challenge';renderDashboard()};
+  {const saveDay=async min=>{const hh=String(Math.floor(min/60)).padStart(2,'0'),mm=String(min%60).padStart(2,'0');try{const r=await window.f2sSupabase.rpc('f2s_admin_set_day_start',{p_day_start:hh+':'+mm});if(r.error)throw r.error;window.__f2sSetDayStart(min);toast('Day start saved: '+hh+':'+mm+'. Members get it on their next refresh.');await renderAdminConsole()}catch(err){const m=String(err&&err.message||err);toast(/could not find the function|f2s_admin_set_day_start/i.test(m)?'Day start needs the one-time Supabase SQL (day_start_setup.sql) first.':'Could not save day start: '+m)}};
+  $('f2sDayStartForm')?.addEventListener('submit',e=>{e.preventDefault();const v=String(new FormData(e.currentTarget).get('day_start')||'').split(':');saveDay((+v[0]||0)*60+(+v[1]||0))});
+  $('f2sDayStartReset')?.addEventListener('click',()=>saveDay(0))}
   $('f2sGlobalSettingsForm')?.addEventListener('submit',async e=>{e.preventDefault();const fd=new FormData(e.currentTarget),open=String(fd.get('open_time')||''),close=String(fd.get('close_time')||''),offset=Number(fd.get('close_day_offset')||0);try{const r=await window.f2sSupabase.rpc('f2s_admin_update_global_t5_settings',{p_open_time:open,p_close_time:close,p_close_day_offset:offset});if(r.error)throw r.error;toast('Your T5 Calendar hours updated.');await renderAdminConsole()}catch(err){toast('Could not save calendar hours: '+(err.message||err))}});
 
   const adminDirRoot=$('f2sAdminDirectoryRows');
@@ -14667,7 +14692,7 @@ async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap
  function counts(){const start=String(state.challenge.start||'0000-00-00'),end=String(state.challenge.end||'9999-99-99'),days=Object.entries(state.days||{}).filter(([date])=>date>=start&&date<=end).map(([,d])=>d);return {qualified:days.filter(d=>d.qualified).length,submitted:days.filter(d=>d.submitted).length,tasks:days.reduce((n,d)=>n+(d.tasks||[]).filter(Boolean).length,0)}}
  function streakInfo(){const dates=Object.keys(state.days).filter(d=>state.days[d]?.qualified).sort();let current=0,longest=0,previous='';for(const date of dates){const d=new Date(date+'T12:00:00');const prev=previous?new Date(previous+'T12:00:00'):null;const consecutive=prev&&Math.round((d-prev)/86400000)===1;current=consecutive?current+1:1;longest=Math.max(longest,current);previous=date;}const today=dateKey();if(previous&&Math.round((new Date(today+'T12:00:00')-new Date(previous+'T12:00:00'))/86400000)>1)current=0;return {current,longest,dates};}
  function medalCounts(){const completed=state.challengeCompletions||{};const info=streakInfo();return {bronze:Number(completed['bronze-7-10']||0),silver:Number(completed['silver-15-20']||0),gold:Number(completed['gold-30-40']||0),unlocked:info.longest>=15,longest:info.longest};}
- function dateKey(){return new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Dhaka'})}
+ function dateKey(){return (window.__f2sDayNow?window.__f2sDayNow():new Date()).toLocaleDateString('en-CA',{timeZone:'Asia/Dhaka'})}
  function challengeDate(offset){const base=new Date(String(state.challenge.start||dateKey())+'T12:00:00');base.setDate(base.getDate()+Number(offset||0));return base.getFullYear()+'-'+String(base.getMonth()+1).padStart(2,'0')+'-'+String(base.getDate()).padStart(2,'0')}
  function renderDashboard(){expireChallengeCycleIfNeeded();ensureChallengeCatalogue();state.challenges=Array.isArray(state.challenges)?state.challenges:[];state.challenge={...defaultState.challenge,...(state.challenge||{})};state.challenge2={...defaultState.challenge2,...(state.challenge2||{})};state.challengeRecords=state.challengeRecords&&typeof state.challengeRecords==='object'?state.challengeRecords:{};state.joinedChallengeIds=Array.isArray(state.joinedChallengeIds)?state.joinedChallengeIds:[];if(!state.challenges.some(c=>c&&c.id==='current-default'))state.challenges.unshift({id:'current-default',kind:'current',...state.challenge});if(!state.challenges.some(c=>c&&c.id==='gold-default'))state.challenges.push({id:'gold-default',kind:'locked',...state.challenge2,unlockStreak:15});const c=counts(),pct=Math.min(100,Math.round(c.qualified/Math.max(1,Number(state.challenge.required)||15)*100));shell.innerHTML=`<div class="f2s-ch-wrap"><header class="f2s-ch-top"><div class="f2s-ch-brand"><div class="f2s-ch-mark f2s-shared-brand-mark"><img decoding="async" src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><b>F2S CHALLENGE</b><small>${joinedChallenge()?esc(state.challenge.required)+' OUT OF '+esc(state.challenge.total)+' DAYS · '+esc(state.challenge.title):'GLOBAL T5 CHECK-IN · CHALLENGES OPTIONAL'}</small></div></div><div class="f2s-ch-top-actions"><button class="f2s-ch-btn" id="chProfileTop">◉ ${esc(state.profile.name||'My Profile')}</button><button class="f2s-ch-btn" id="chAccountLogout" type="button">Log out</button></div></header><section class="f2s-ch-image-card f2s-ch-image-only" aria-label="Fajr to Success challenge cover"><img decoding="async" src="https://images.unsplash.com/photo-1609599006353-e629aaabfeae?auto=format&fit=crop&w=1000&q=70" alt="Qur’an and Islamic study setting"></section><div class="f2s-ch-tabrow f2s-ch-primary-nav"><button class="active" data-tab="dashboard">Challenges</button><button data-tab="calendar">T5 Calendar</button><button data-tab="leaderboard">Progress</button><button data-tab="tasks">Tasks</button><button data-tab="rules">Rules</button><button data-tab="history">Journey</button><button data-tab="admin" class="f2s-admin-only-entry">Challenge Admin</button></div><div id="chTabContent"></div></div>`;
  $('chProfileTop').onclick=()=>{history.pushState({f2sType:'page',f2sPage:'profile'},'','#/profile');window.__f2sCurrentPage='profile';renderProfile()};$('chLogout')?.addEventListener('click',()=>route('home'));$('chAccountLogout')?.addEventListener('click',f2sLogoutAccount);shell.querySelectorAll('[data-tab]').forEach(b=>{b.onclick=(ev)=>{ev.preventDefault();ev.stopPropagation();const target=b.dataset.tab;selectTab(target);shell.querySelectorAll('[data-tab]').forEach(x=>{x.classList.toggle('active',x.dataset.tab===target);x.setAttribute('aria-selected',String(x.dataset.tab===target));});/* Re-assert the selected view after any legacy delegated navigation listeners finish. */setTimeout(()=>{if(shell.classList.contains('show')){selectTab(target);shell.querySelectorAll('[data-tab]').forEach(x=>{x.classList.toggle('active',x.dataset.tab===target);x.setAttribute('aria-selected',String(x.dataset.tab===target));});}},0);};});/* Keep the selected tab and its content in sync. A joined user defaults to Submit T5 Day only when no valid non-dashboard tab was previously selected. */const validTabs=['dashboard','calendar','leaderboard','tasks','history','rules','admin'];const initialTab=joinedChallenge()?'calendar':'dashboard';selectTab(initialTab);}
@@ -14869,7 +14894,7 @@ async function renderPasswordRecovery(){shell.innerHTML=`<div class="f2s-ch-wrap
   const day=s=>{const v=String(s||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(v)?v:null},date=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)},key=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const subs=[],seen=new Set();
   [...Object.values(history),...Object.values(summaries)].forEach(v=>(Array.isArray(v?.submissions)?v.submissions:[]).forEach(r=>{if(!(r?.qualified??r?.t5_complete))return;const d=day(r.day||r.date||r.submission_date||r.activity_date||r.created_at);if(!d)return;const sig=d+'|'+(r.cycle_id||r.challenge_cycle_id||'')+'|'+(r.challenge_id||'');if(!seen.has(sig)){seen.add(sig);subs.push({d,r})}}));
-  const dates=[...new Set(subs.map(x=>x.d))].sort(),set=new Set(dates),now=new Date();now.setHours(0,0,0,0);
+  const dates=[...new Set(subs.map(x=>x.d))].sort(),set=new Set(dates),now=(window.__f2sDayNow?window.__f2sDayNow():new Date());now.setHours(0,0,0,0);
   const monday=d=>{const x=new Date(d);x.setHours(0,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x},ws=monday(now),pws=new Date(ws);pws.setDate(pws.getDate()-7),ms=new Date(now.getFullYear(),now.getMonth(),1),pms=new Date(now.getFullYear(),now.getMonth()-1,1);
   const count=(a,b)=>dates.filter(s=>date(s)>=a&&date(s)<b).length,week=count(ws,new Date(ws.getFullYear(),ws.getMonth(),ws.getDate()+7)),prevWeek=count(pws,ws),month=count(ms,new Date(now.getFullYear(),now.getMonth()+1,1)),prevMonth=count(pms,ms);
   const delta=(a,b)=>b?Math.round((a-b)/b*100):a?null:0,deltaText=v=>v===null?'NEW':`${v>0?'+':''}${v}%`,period=(kind)=>{const m=new Map();dates.forEach(s=>{const d=date(s),k=kind==='week'?key(monday(d)):`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;m.set(k,(m.get(k)||0)+1)});return [...m].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]||null};
@@ -22583,7 +22608,7 @@ body.f2s-board-exclusive #f2sBoardExclusivePage{display:block}
   const star=`<div class="top5-stars-box"><div class="top5-stars-head"><div class="top5-stars-title-wrap"><div class="top5-stars-icon" aria-hidden="true">★</div><div><div class="top5-stars-kicker">F2S ALL-TIME HONORS</div><div class="top5-stars-title">F2S Stars Leaderboard</div><div class="top5-stars-subtitle">All-time Star leaderboard · Top 7</div></div></div><div class="top5-stars-badge">TOP 7</div></div><div class="top5-stars-list" id="f2sBoardLiveStarRows">${fallback}</div><div class="top5-stars-footer"><span>Top all-time Star holders</span><span class="top5-footer-divider">•</span><span>Live Supabase ranking</span></div><div class="top5-record-note" id="f2sBoardStarRecord"></div></div>`;
   const fcb=`<div class="fcb-board"><div class="fcb-head"><div class="fcb-kicker">T5 SYSTEM · INVITE &amp; GROW</div><div class="fcb-title"><span>F2S COMMUNITY</span><span>BUILDERS</span></div><div class="fcb-badge">FCB</div><div class="fcb-arabic">دَعْوَة</div><div class="fcb-arabic-sub">Da'wah · Invitation</div><div class="fcb-quote"><strong>“Whoever guides to good will have a reward similar to its doer.”</strong><em>— Sahih Muslim</em></div></div><div class="fcb-divider"><i>✦</i></div><div class="fcb-metric fcb-metric-top"><div class="fcb-metric-label">F2S Invites · Total</div><div class="fcb-metric-value" id="f2sBoardFcbTotal">—</div></div><div class="fcb-columns"><div>Rank</div><div>Community Builder</div><div>Invites</div></div><div id="f2sBoardLiveFcbRows">${fallback}</div><div class="fcb-footer"><strong>Be the reason someone finds a better path.</strong><span>Invite with sincerity · Connect with purpose · Grow F2S</span></div></div>`;
   const t5=`<div class="t5w37-premium-board"><div class="t5w37-board-header"><div><div class="t5w37-board-kicker">T5 WEEKLY HONORS · F2S</div><div class="t5w37-board-title" id="f2sBoardT5Title">T5 Weekly Leaderboard</div><div class="t5w37-board-subtitle" id="f2sBoardT5Subtitle">Current published week · Live standings</div></div><div class="t5w37-week-badge" id="f2sBoardT5Week">WEEK<br/>—</div></div><div class="t5w37-champion-simple" id="f2sBoardT5Champion">Loading weekly champion…</div><div class="t5w37-board-columns"><div>#</div><div>Name</div><div>F2S ID</div><div>T5</div><div>Study Time</div><div aria-hidden="true"></div></div><div id="f2sBoardLiveT5Rows">${fallback}</div><div class="t5w37-summary" id="f2sBoardT5Summary"></div><div class="t5w37-board-footer"><span><span class="t5w37-star">★</span> Star awarded for 7/7 T5</span><span>·</span><span>#FajrToSuccess</span><span>·</span><span id="f2sBoardT5FooterWeek">Live</span></div></div>`;
-  return `<div class="f2s-board-page-wrap"><header class="f2s-board-page-head"><div class="f2s-board-page-brand"><div class="f2s-board-page-mark"><img decoding="async" src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><small>FAJR TO SUCCESS</small><h1>F2S <span>Boards</span></h1></div></div><div class="f2s-board-live"><i></i> LIVE</div></header><nav class="f2s-board-horizontal-nav" aria-label="Leaderboard navigation"><button class="active" data-board-tab="t5"><span class="f2s-board-art-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" data-f2s-t5-icon="1"><path d="M7 3h10v6.2a5 5 0 0 1-10 0V3Z"/><path d="M5 5H3v2.2A4 4 0 0 0 6.6 11l.5-1.8A2.2 2.2 0 0 1 5 7V5Zm14 0h2v2.2A4 4 0 0 1 17.4 11l-.5-1.8A2.2 2.2 0 0 0 19 7V5Z"/><path d="M10.8 14h2.4v3h-2.4zM8 18h8a1 1 0 0 1 1 1v2H7v-2a1 1 0 0 1 1-1Z"/></svg></span><b>T5</b><small>Weekly & Daily</small></button><button data-board-tab="star"><span>★</span><b>F2S Star</b><small>All-time</small></button><button data-board-tab="fcb"><span>♟</span><b>FCB Star</b><small>Community</small></button><button data-board-tab="challenge"><span>✦</span><b>Challenge</b><small>Progress</small></button></nav><div class="f2s-board-horizontal-panels"><section class="f2s-board-panel active" data-board-panel="t5"><div class="f2s-t5-subnav" role="tablist" aria-label="T5 leaderboard period"><button type="button" class="active" data-t5-view="weekly" role="tab" aria-selected="true">Weekly <small>Current ranking</small></button><button type="button" data-t5-view="daily" role="tab" aria-selected="false">Daily <small>By study time</small></button></div><div class="f2s-t5-subpanel active" data-t5-panel="weekly"><div class="f2s-board-panel-frame">${t5}</div><section class="f2s-t5-history-panel" aria-label="Previous weekly T5 leaderboards"><div class="f2s-t5-history-head"><div><small>WEEKLY ARCHIVE</small><h3>Previous Available Weeks</h3><p>Choose a published week to view its historical T5 leaderboard.</p></div><label class="f2s-t5-history-picker"><span>SELECT WEEK</span><button type="button" id="f2sT5HistoryTrigger" class="f2s-t5-history-trigger" aria-haspopup="dialog" aria-expanded="false" disabled><span>Finding available weeks…</span><i aria-hidden="true">⌄</i></button><select id="f2sT5HistoryWeek" aria-label="Select previous available week" tabindex="-1" aria-hidden="true"><option value="">Finding available weeks…</option></select></label></div><div id="f2sT5HistoryResult" class="f2s-t5-history-result" aria-live="polite"><div class="f2s-board-empty">Loading available weekly archives…</div></div></section></div><div class="f2s-t5-subpanel" data-t5-panel="daily" hidden><div class="dt5"><div class="dt5-head"><div class="dt5-title"><h2>Daily T5 Leaders</h2><p>Ranked by study time. Mandatory-only members sit below.</p></div><label class="dt5-date"><span>Date</span><input id="f2sDailyT5Date" type="date" value="${new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}" max="${new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}"></label></div><div id="f2sDailyT5Rows" class="dt5-body"><div class="f2s-board-empty">Loading daily ranking…</div></div><div class="dt5-foot"><span>Bangladesh time · UTC+6</span><span>Only valid check-ins for the selected date are counted.</span></div></div></div></section><section class="f2s-board-panel" data-board-panel="star"><div class="f2s-board-panel-frame">${star}</div></section><section class="f2s-board-panel" data-board-panel="fcb"><div class="f2s-board-panel-frame">${fcb}</div></section><section class="f2s-board-panel" data-board-panel="challenge"><div class="f2s-board-panel-frame">${challengeCard()}</div></section></div></div>`;
+  return `<div class="f2s-board-page-wrap"><header class="f2s-board-page-head"><div class="f2s-board-page-brand"><div class="f2s-board-page-mark"><img decoding="async" src="${IMG_F2S_LOGO}" alt="F2S Logo"></div><div><small>FAJR TO SUCCESS</small><h1>F2S <span>Boards</span></h1></div></div><div class="f2s-board-live"><i></i> LIVE</div></header><nav class="f2s-board-horizontal-nav" aria-label="Leaderboard navigation"><button class="active" data-board-tab="t5"><span class="f2s-board-art-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" data-f2s-t5-icon="1"><path d="M7 3h10v6.2a5 5 0 0 1-10 0V3Z"/><path d="M5 5H3v2.2A4 4 0 0 0 6.6 11l.5-1.8A2.2 2.2 0 0 1 5 7V5Zm14 0h2v2.2A4 4 0 0 1 17.4 11l-.5-1.8A2.2 2.2 0 0 0 19 7V5Z"/><path d="M10.8 14h2.4v3h-2.4zM8 18h8a1 1 0 0 1 1 1v2H7v-2a1 1 0 0 1 1-1Z"/></svg></span><b>T5</b><small>Weekly & Daily</small></button><button data-board-tab="star"><span>★</span><b>F2S Star</b><small>All-time</small></button><button data-board-tab="fcb"><span>♟</span><b>FCB Star</b><small>Community</small></button><button data-board-tab="challenge"><span>✦</span><b>Challenge</b><small>Progress</small></button></nav><div class="f2s-board-horizontal-panels"><section class="f2s-board-panel active" data-board-panel="t5"><div class="f2s-t5-subnav" role="tablist" aria-label="T5 leaderboard period"><button type="button" class="active" data-t5-view="weekly" role="tab" aria-selected="true">Weekly <small>Current ranking</small></button><button type="button" data-t5-view="daily" role="tab" aria-selected="false">Daily <small>By study time</small></button></div><div class="f2s-t5-subpanel active" data-t5-panel="weekly"><div class="f2s-board-panel-frame">${t5}</div><section class="f2s-t5-history-panel" aria-label="Previous weekly T5 leaderboards"><div class="f2s-t5-history-head"><div><small>WEEKLY ARCHIVE</small><h3>Previous Available Weeks</h3><p>Choose a published week to view its historical T5 leaderboard.</p></div><label class="f2s-t5-history-picker"><span>SELECT WEEK</span><button type="button" id="f2sT5HistoryTrigger" class="f2s-t5-history-trigger" aria-haspopup="dialog" aria-expanded="false" disabled><span>Finding available weeks…</span><i aria-hidden="true">⌄</i></button><select id="f2sT5HistoryWeek" aria-label="Select previous available week" tabindex="-1" aria-hidden="true"><option value="">Finding available weeks…</option></select></label></div><div id="f2sT5HistoryResult" class="f2s-t5-history-result" aria-live="polite"><div class="f2s-board-empty">Loading available weekly archives…</div></div></section></div><div class="f2s-t5-subpanel" data-t5-panel="daily" hidden><div class="dt5"><div class="dt5-head"><div class="dt5-title"><h2>Daily T5 Leaders</h2><p>Ranked by study time. Mandatory-only members sit below.</p></div><label class="dt5-date"><span>Date</span><input id="f2sDailyT5Date" type="date" value="${new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format((window.__f2sDayNow?window.__f2sDayNow():new Date()))}" max="${new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format((window.__f2sDayNow?window.__f2sDayNow():new Date()))}"></label></div><div id="f2sDailyT5Rows" class="dt5-body"><div class="f2s-board-empty">Loading daily ranking…</div></div><div class="dt5-foot"><span>Bangladesh time · UTC+6</span><span>Only valid check-ins for the selected date are counted.</span></div></div></div></section><section class="f2s-board-panel" data-board-panel="star"><div class="f2s-board-panel-frame">${star}</div></section><section class="f2s-board-panel" data-board-panel="fcb"><div class="f2s-board-panel-frame">${fcb}</div></section><section class="f2s-board-panel" data-board-panel="challenge"><div class="f2s-board-panel-frame">${challengeCard()}</div></section></div></div>`;
  }
 
  async function loadCoreBoardStandings(){
@@ -22851,7 +22876,7 @@ body.f2s-board-exclusive #f2sBoardExclusivePage{display:block}
  }
  function bindDailyT5Board(){
   const dateInput=$('#f2sDailyT5Date');if(!dateInput)return;
-  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format((window.__f2sDayNow?window.__f2sDayNow():new Date()));
   dateInput.max=today;
   dateInput.addEventListener('change',()=>{if(dateInput.value&&dateInput.value<=today)loadDailyT5Board(dateInput.value);else dateInput.value=today;});
   loadDailyT5Board(dateInput.value||today);
@@ -29827,7 +29852,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
 
  const pad=n=>String(n).padStart(2,'0'),clock=n=>{n=Math.max(0,Math.floor(n));return `${pad(Math.floor(n/3600))}:${pad(Math.floor(n%3600/60))}:${pad(n%60)}`},short=n=>`${pad(Math.floor(n/3600))}:${pad(Math.floor(n%3600/60))}`;
  const dayKey=d=>{const x=new Date(d);return `${x.getFullYear()}-${pad(x.getMonth()+1)}-${pad(x.getDate())}`};
- const today=()=>dayKey(new Date()),monday=()=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return dayKey(d)};
+ const today=()=>dayKey((window.__f2sDayNow?window.__f2sDayNow():new Date())),monday=()=>{const d=(window.__f2sDayNow?window.__f2sDayNow():new Date());d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return dayKey(d)};
  let selectedTodoDate=today(); data.tasks.forEach(t=>{if(!t.date)t.date=today();if(!Array.isArray(t.subTasks))t.subTasks=[]}); if(data.plans.length===0)save(); const selectedDateObj=()=>new Date(selectedTodoDate+'T12:00:00'); const shiftDate=(date,days)=>{const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+days);return dayKey(d)};
  const totalFor=fn=>data.sessions.filter(fn).reduce((a,x)=>a+(Number(x.seconds)||0),0);
  /* Server-synced today total: the same number the main timer and group room show. */
@@ -29844,7 +29869,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
   const syncServerAfterEdit=()=>{try{window.__f2ssSnapReset&&window.__f2ssSnapReset()}catch(_){}markAdjust();try{window.__f2sHWSet?.(totalFor(x=>x.date===today())+elapsed,true);window.__f2sServerSetToday?.(totalFor(x=>x.date===today())+elapsed)}catch(_){}setTimeout(()=>{try{render()}catch(_){}},0)};
  const serverExtra=()=>{const local=totalFor(x=>x.date===today())+(elapsed+(running?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0));return Math.max(0,Math.max(serverTodayTotal(),Number(window.__f2sHWGet?.())||0)-local)};
 
- let studyCalendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1);
+ let studyCalendarMonth=(()=>{const n=(window.__f2sDayNow?window.__f2sDayNow():new Date());return new Date(n.getFullYear(),n.getMonth(),1)})();
  let studyCalendarSelected=today();
  /* Previous-day study totals from the server (same f2s_read_daily_timers RPC that Group / Profile Statistics uses),
     so Study > Statistics shows old records even when they are not in this device's local data.sessions. */
@@ -30469,7 +30494,7 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  function pause(){if(!running)return;try{window.__f2ssSubEnd&&window.__f2ssSubEnd()}catch(_){}window.__f2sLastStopAt=Date.now();{const _seg=Math.max(0,Math.floor((Date.now()-startedAt)/1000));if(_seg>=1)pausedSegs.push({start:startedAt,end:Date.now(),seconds:_seg,subject:activeTaskText||'Focused study',color:activeTaskColor||''})}window.__f2sPendingStopSec=(Number(window.__f2sPendingStopSec)||0)+Math.max(0,Math.floor((Date.now()-startedAt)/1000));elapsed=current();running=false;clearInterval(tick);window.__f2sGroupActivity?.('break');brkBegin();render();window.__f2sPersistMainTimer?.()}
  function reset(){pause();brkEnd();elapsed=0;pausedSegs=[];pendingPid='';render();window.__f2sPersistMainTimer?.()}
  function finish(){if(current()<1)return;if(window.__tsGate)window.__tsGate('stop',finishCore);else finishCore()}
- function finishCore(){const seconds=current();if(seconds<1)return;pause();brkEnd();const _sg=(pausedSegs||[]).map(g=>({start:g.start,end:g.end,seconds:g.seconds}));data.sessions.push({subject:activeTaskText||'Focused study',seconds,date:today(),at:Date.now(),pid:pendingPid||newPid(),...(_sg.length?{startedAt:Number(_sg[0].start)||undefined,maxSeg:_sg.reduce((a,g)=>Math.max(a,Number(g.seconds)||0),0),segs:_sg.slice(-50)}:{}),color:activeTaskColor||taskColorForSubject(activeTaskText,today())||''});save();elapsed=0;pausedSegs=[];activeTaskText='';activeTaskColor='';pendingPid='';render();window.__f2sPersistMainTimer?.();toast('Study session saved on this device.')}
+ function finishCore(){const seconds=current();if(seconds<1)return;pause();brkEnd();const _sg=(pausedSegs||[]).map(g=>({start:g.start,end:g.end,seconds:g.seconds}));const _byDay=new Map(),_td=today(),dk=t=>dayKey(window.__f2sDayNow?window.__f2sDayNow(t):new Date(t));const _add=(k,g)=>{let o=_byDay.get(k);if(!o){o={segs:[],sec:0};_byDay.set(k,o)}o.segs.push(g);o.sec+=g.seconds};_sg.forEach(g=>{let s=Number(g.start),e=Number(g.end),left=Number(g.seconds)||0; if(!s||!e||e<=s){_add(_td,g);return} let guard=0; while(dk(s)!==dk(e)&&guard++<40){const m=window.__f2sDayBoundaryAfter?window.__f2sDayBoundaryAfter(s):(()=>{const d=new Date(s);d.setHours(24,0,0,0);return d.getTime()})(),part=Math.min(left,Math.max(0,Math.round((m-s)/1000)));if(part>=1)_add(dk(s),{start:s,end:m,seconds:part});left-=part;s=m} if(left>=1)_add(dk(e),{start:s,end:e,seconds:left})});{const used=[..._byDay.values()].reduce((a,o)=>a+o.sec,0),rem=seconds-used;if(rem>0){let o=_byDay.get(_td);if(!o){o={segs:[],sec:0};_byDay.set(_td,o)}o.sec+=rem}}if(!_byDay.size)_byDay.set(_td,{segs:[],sec:seconds});const _keys=[..._byDay.keys()].sort(),_last=_keys[_keys.length-1],_pid=pendingPid||newPid(),_color=activeTaskColor||taskColorForSubject(activeTaskText,today())||'';_keys.forEach((k,i)=>{const o=_byDay.get(k),isL=k===_last,endMs=o.segs.length?Number(o.segs[o.segs.length-1].end):0; data.sessions.push({subject:activeTaskText||'Focused study',seconds:o.sec,date:k,at:(isL&&k===_td)||!endMs?Date.now():endMs-1+i,pid:isL?_pid:newPid(),...(o.segs.length?{startedAt:Number(o.segs[0].start)||undefined,maxSeg:o.segs.reduce((a,g)=>Math.max(a,Number(g.seconds)||0),0),segs:o.segs.slice(-50)}:{}),color:_color})});save();elapsed=0;pausedSegs=[];activeTaskText='';activeTaskColor='';pendingPid='';render();window.__f2sPersistMainTimer?.();toast('Study session saved on this device.')}
  /* ===== F2S sub task sheet: tap a sub task -> compact sheet (timer + edit) ===== */
  let ssPending=null,ssActive=null,ssCtx=null,ssEditorKind='',ssMenuOpen=false,ssConfirm=false;
  window.__f2ssSubBegin=()=>{ssActive=ssPending?{sub:ssPending.sub,since:Date.now()}:null;ssPending=null};
@@ -30886,7 +30911,7 @@ window.f2ssSettings={rows:F2SS_SETTINGS,add(r){if(r&&r.id&&!F2SS_SETTINGS.some(x
  var LIB=[['subhanallah','SubhanAllah','سُبْحَانَ اللَّهِ',33],['alhamdulillah','Alhamdulillah','الْحَمْدُ لِلَّهِ',33],['allahuakbar','Allahu Akbar','اللَّهُ أَكْبَرُ',34],['lailaha','La ilaha illallah','لَا إِلَهَ إِلَّا اللَّهُ',100],['astaghfirullah','Astaghfirullah','أَسْتَغْفِرُ اللَّهَ',100],['bihamdihi','SubhanAllahi wa bihamdihi','سُبْحَانَ اللَّهِ وَبِحَمْدِهِ',100],['azim','SubhanAllahil Azim','سُبْحَانَ اللَّهِ الْعَظِيمِ',100],['hawqala','La hawla wa la quwwata illa billah','لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ',100],['durood','Sallallahu ‘alaihi wa sallam','صَلَّى اللّٰهُ عَلَيْهِ وَسَلَّمَ',100],['hasbunallah','Hasbunallahu wa ni\u2018mal wakil','حَسْبُنَا اللَّهُ وَنِعْمَ الْوَكِيلُ',100],['bismillah','Bismillah','بِسْمِ اللَّهِ',1],['zidni','Rabbi zidni \u2018ilma','رَبِّ زِدْنِي عِلْمًا',1],['ishrah','Rabbish rah li sadri wa yassir li amri','رَبِّ اشْرَحْ لِي صَدْرِي وَيَسِّرْ لِي أَمْرِي',1],['kaffarah','Kaffaratul majlis','سُبْحَانَكَ اللَّهُمَّ وَبِحَمْدِكَ أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا أَنْتَ أَسْتَغْفِرُكَ وَأَتُوبُ إِلَيْكَ',1]];
  function allT(){return LIB.concat(DK.custom.map(function(c){return [c.key,c.name,c.ar||'',c.target,c.hidden]}))}
  function tInfo(k){var a=allT();for(var i=0;i<a.length;i++)if(a[i][0]===k)return a[i];return null}
- function dkDay(d){d=d||new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+ function dkDay(d){d=d||(window.__f2sDayNow?window.__f2sDayNow():new Date());return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
  function dkLog(k,n){var t=dkDay(),D=DK.days[t]||(DK.days[t]={});D[k]=(D[k]||0)+n;dkSave()}
  function dkSum(r){var out={},from=dkDay(new Date(Date.now()-6*864e5)),td=dkDay();Object.keys(DK.days).forEach(function(day){if(!(r==='all'||(r==='today'&&day===td)||(r==='week'&&day>=from)))return;var D=DK.days[day];for(var k in D)out[k]=(out[k]||0)+D[k]});return out}
  /* checklist stages: [key, count, optional] */
@@ -30899,6 +30924,8 @@ window.f2ssSettings={rows:F2SS_SETTINGS,add(r){if(r&&r.id&&!F2SS_SETTINGS.some(x
  function tgClose(){if(tgEl){tgEl.remove();tgEl=null}}
  window.__tsGate=function(stage,cb){
   if(S.tg===false){if(cb)cb();return}
+  /* Action came from outside the website (PiP widget / media notification / native notification): no popup, just run it */
+  if(window.__f2sExt){tgClose();if(cb)cb();return}
   var D=TG[stage];if(!D){if(cb)cb();return}
   var items=D.items.filter(function(x){return !(DK.off[stage]&&DK.off[stage][x[0]])});
   if(!items.length){if(cb)cb();return}
@@ -31037,7 +31064,7 @@ $('f2ssAvBack').onclick=closeAvModal;$('f2ssAvDone').onclick=closeAvModal;avModa
  const get=()=>{try{return Object.assign({},DEF,JSON.parse(localStorage.getItem(K)||'{}'))}catch(_){return Object.assign({},DEF)}};
  const put=o=>{try{localStorage.setItem(K,JSON.stringify(o))}catch(_){}};
  const logs=()=>{try{const a=JSON.parse(localStorage.getItem(LK)||'[]');return Array.isArray(a)?a:[]}catch(_){return []}};
- const dkey=ms=>new Date(ms).toLocaleDateString('en-CA');
+ const dkey=ms=>window.__f2sDayKeyAt?window.__f2sDayKeyAt(ms):new Date(ms).toLocaleDateString('en-CA');
  const p2=n=>String(n).padStart(2,'0');
  const fmt=sec=>{sec=Math.max(0,Math.floor(sec));const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;return h?h+':'+p2(m)+':'+p2(x):p2(m)+':'+p2(x)};
  const tm=ms=>new Date(ms).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
@@ -31556,7 +31583,7 @@ body:has(:is(.f2ss-goal-modal,.f2ss-pomo-modal,.f2ss-av-modal,.f2ss-sub-modal).o
   const pad=n=>String(n).padStart(2,'0');
   const uid=()=>'cd'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const parse=k=>{const p=k.split('-').map(Number);return new Date(p[0],p[1]-1,p[2],0,0,0,0)};
-  const todayMid=()=>{const n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate())};
+  const todayMid=()=>{const n=(window.__f2sDayNow?window.__f2sDayNow():new Date());return new Date(n.getFullYear(),n.getMonth(),n.getDate())};
   const diffDays=k=>Math.round((parse(k)-todayMid())/86400000);
   const fmtLong=k=>parse(k).toLocaleDateString('en-US',{weekday:'short',month:'2-digit',day:'2-digit',year:'numeric'});
   const fmtShort=k=>parse(k).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
@@ -32535,7 +32562,7 @@ window.__f2sMaleStudyNames=["Short crop", "Topi", "Side part", "Undercut", "Curl
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  let me='',mine={},todayRemote=new Map(),warned=new Map(),admin=null,bc=null,started=false,roleMap=new Map(),adminIds=new Set(),adminSynced=false;
  const uid=()=>String(window.__f2sAuthUserId||window.__f2sCurrentUser?.id||window.__f2sUser?.id||me||'');
- const todayKey=()=>String(window.__f2sServerDate||new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Dhaka'})).slice(0,10);
+ const todayKey=()=>String(window.__f2sServerDate||(window.__f2sDayNow?window.__f2sDayNow():new Date()).toLocaleDateString('en-CA',{timeZone:'Asia/Dhaka'})).slice(0,10);
  const parse=k=>{const [y,m,d]=String(k).split('-').map(Number);return new Date(Date.UTC(y,m-1,d))};
  const weekStart=k=>{const d=parse(k);d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10)};
  const weekCount=(k,skip)=>Object.keys(mine).filter(x=>x!==skip&&weekStart(x)===weekStart(k)).length;
@@ -32832,7 +32859,7 @@ window.__f2sMaleStudyNames=["Short crop", "Topi", "Side part", "Undercut", "Curl
  const dayCache={},dayMetaCache={};
  const dKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
  async function loadDay(k,force){
-  const isToday=k===dKey(new Date());
+  const isToday=k===dKey((window.__f2sDayNow?window.__f2sDayNow():new Date()));
   if(dayCache[k]&&!isToday&&!force)return dayCache[k];
   try{const r=await sb().rpc('f2s_read_daily_timers',{p_date:k});if(r.error)throw r.error;const m={},meta={};(Array.isArray(r.data)?r.data:[]).forEach(x=>{if(x?.user_id){const id=String(x.user_id);m[id]=Math.max(Number(x.completed_seconds)||0,Number(x.live_total_seconds)||0);meta[id]=x}});dayCache[k]=m;dayMetaCache[k]=meta;return m}
   catch(_){return dayCache[k]||null}
@@ -32848,7 +32875,7 @@ window.__f2sMaleStudyNames=["Short crop", "Topi", "Side part", "Undercut", "Curl
  function openStats(targetId,name,self,art){
   let p=document.getElementById('f2sPfStats');
   if(!p){p=document.createElement('div');p.id='f2sPfStats';p.className='f2s-st';document.body.appendChild(p)}
-  const GOAL=5*3600,todayK=dKey(new Date());
+  const GOAL=5*3600,todayK=dKey((window.__f2sDayNow?window.__f2sDayNow():new Date()));
   let calM=new Date(new Date().getFullYear(),new Date().getMonth(),1),calSel=todayK,tab='day',req=0;
   const hm=n=>Math.floor(n/3600)+':'+String(Math.floor(n%3600/60)).padStart(2,'0');
   const lvl=n=>n>=36000?'lv4':n>=28800?'lv3':n>=18000?'lv2':n>=10800?'lv1':'';
@@ -34391,7 +34418,7 @@ async function egChatLoadServer(){const client=window.f2sSupabase;if(!client||!e
   rest.forEach((g,i)=>{egRankMap[g.id]=i+1});
   return [...pinned,...rest];
  }
- const egDhaka=()=>String(window.__f2sServerDate||new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Dhaka'})).slice(0,10);
+ const egDhaka=()=>String(window.__f2sServerDate||(window.__f2sDayNow?window.__f2sDayNow():new Date()).toLocaleDateString('en-CA',{timeZone:'Asia/Dhaka'})).slice(0,10);
  async function egLoadStats(force){
   const sb=window.f2sSupabase;if(!sb||egStatsBusy)return;if(!force&&Date.now()-egStatsAt<60000)return;
   egStatsBusy=true;egStatsAt=Date.now();
@@ -34634,7 +34661,7 @@ async function egDeleteGroup(id,ownerId){
  }
 
  /* ===== Swipe to previous days: same room layout, only date + member records change ===== */
- const egTodayK=()=>String(window.__f2sServerDate||new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Dhaka'})).slice(0,10);
+ const egTodayK=()=>String(window.__f2sServerDate||(window.__f2sDayNow?window.__f2sDayNow():new Date()).toLocaleDateString('en-CA',{timeZone:'Asia/Dhaka'})).slice(0,10);
  const egShiftK=(k,d)=>{const t=new Date(k+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+d);return t.toISOString().slice(0,10)};
  function egDayLabelText(k){const t=egTodayK();if(k===t)return 'Today';if(k===egShiftK(t,-1))return 'Yesterday';return new Date(k+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})}
  const egDayCache={};
@@ -34968,7 +34995,7 @@ async function egDeleteGroup(id,ownerId){
     id:'custom-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),
     name,category:String(f.get('category')),goal:Number(f.get('goal'))||5,
     capacity:Number(f.get('capacity'))||30,members:0,leader:resolved||displayName()||'Group leader',
-    description:String(f.get('description')||'').trim(),started:new Date().toISOString().slice(0,10),creatorId:String(u.id)
+    description:String(f.get('description')||'').trim(),started:(window.__f2sDayKeyAt?window.__f2sDayKeyAt():new Date().toISOString().slice(0,10)),creatorId:String(u.id)
    };
    groups.push(g);
    const published=await egPushGroup(g);
@@ -35024,7 +35051,7 @@ async function egDeleteGroup(id,ownerId){
 <script id="f2s-unified-daily-timer-display-v1">
 (function(){
   const fmtSafe=n=>Math.max(0,Number(n)||0);
-  const dayKey=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+  const dayKey=()=>{const d=(window.__f2sDayNow?window.__f2sDayNow():new Date());return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
   const GRACE_MS=120000;            // keep last known status this long when presence drops (background / flaky network)
   const SERVER_ACTIVE_MAX_RUN_MS=6*3600*1000; // server 'active' stays trusted until a real stop, max 6h
   const SERVER_ACTIVE_MAX_AGE_MS=240000; // trust server "active" flag only if it was updated recently
@@ -35443,7 +35470,7 @@ async function egDeleteGroup(id,ownerId){
     treated like another member (server/presence number) instead of my real timer. Set it from the session. */
  (async()=>{try{const {data}=await sb.auth.getSession();const id=data?.session?.user?.id;if(id)window.__f2sAuthUserId=String(id)}catch(_){}})();
  try{sb.auth.onAuthStateChange((_e,sess)=>{window.__f2sAuthUserId=sess?.user?.id?String(sess.user.id):''})}catch(_){}
- const dayKey=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+ const dayKey=()=>{const d=(window.__f2sDayNow?window.__f2sDayNow():new Date());return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
  let serverSeconds=0,activeAt=null,lastRunning=null,lastAction=0,ready=false,busy=false,queuedAction=null,lastLiveSeconds=0,lastLiveDay='';let retryAction=null;
  /* The last server answer is kept on this device (with how much this device had studied at that moment), so an offline pause / reload never shows an older total. */
  const SRV_K='f2s_srv_today_rpc_cache_v2',SETP_K='f2s_srv_set_pending_rpc_cache';
@@ -35636,7 +35663,7 @@ async function egDeleteGroup(id,ownerId){
 <script id="f2s-shared-timer-peer-sync-v2">
 (function(){
  const sb=window.f2sSupabase;if(!sb?.rpc)return;
- const dateKey=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+ const dateKey=()=>{const d=(window.__f2sDayNow?window.__f2sDayNow():new Date());return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
  let busy=false;
  async function refreshPeers(){
   if(busy)return;busy=true;
@@ -36279,7 +36306,7 @@ body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-menu-popover:not([hidden
  function state(){try{return window.__f2sMainTimerState&&window.__f2sMainTimerState()||{}}catch(_){return{}}}
  function subject(){try{var s=JSON.parse(localStorage.getItem(KEY)||'null');return(s&&s.task&&String(s.task).trim())||'Focused study'}catch(_){return'Focused study'}}
  function fmt(sec){sec=Math.max(0,Math.floor(sec));var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60,p=function(x){return String(x).padStart(2,'0')};return(h?p(h)+':':'')+p(m)+':'+p(s)}
- function clickToggle(){var b=document.getElementById('f2ssStart');if(b)b.click()}
+ function clickToggle(){var b=document.getElementById('f2ssStart');if(b){window.__f2sExt=true;try{b.click()}finally{window.__f2sExt=false}}}
  /* Break keep-alive: Web Audio (no media notification) keeps the page audible/unfrozen while the media element is paused, so the card shows PLAY */
  var ctx=null,osc=null;
  function kaStart(){}
@@ -36391,7 +36418,7 @@ body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-menu-popover:not([hidden
   try{ms.setActionHandler('play',function(){console.warn('[F2S card] play action');if(!state().running){cardToggle();var a=getAudio();a.play().catch(function(){})}})}catch(_){}
   try{ms.setActionHandler('pause',function(){console.warn('[F2S card] pause action');if(state().running)cardToggle()})}catch(_){}
   try{ms.setActionHandler('stop',function(){if(state().running)cardToggle()})}catch(_){}
-  try{ms.setActionHandler('nexttrack',function(){var b=document.getElementById('f2ssFinish');if(b&&!b.disabled&&(state().seconds||0)>=1)b.click()})}catch(_){}
+  try{ms.setActionHandler('nexttrack',function(){var b=document.getElementById('f2ssFinish');if(b&&!b.disabled&&(state().seconds||0)>=1){window.__f2sExt=true;try{b.click()}finally{window.__f2sExt=false}}})}catch(_){}
   ['seekbackward','seekforward','seekto','previoustrack'].forEach(function(a){try{ms.setActionHandler(a,null)}catch(_){}})
  }
  document.addEventListener('visibilitychange',function(){if(!document.hidden){if(state().running)lock();sync(true)}});
@@ -36483,7 +36510,7 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
  document.head.appendChild(css);
 
  var dateStr='';
- function dateText(){return new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})}
+ function dateText(){return (window.__f2sDayNow?window.__f2sDayNow():new Date()).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})}
  function secName(k,o){return k==='subject'?(o.subjectName||'No subject'):k==='total'?'Today':'Focus'}
  function val(k,o){return k==='current'?o.live:k==='total'?o.total:o.subject}
 
@@ -36605,7 +36632,7 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
  var save=function(){sv(SK,st)};
  window.__f2sFxPrefs={get:function(k){return st[k]},set:function(k,v){st[k]=v;save()}};
  var p2=function(n){return String(n).padStart(2,'0')};
- var dayKey=function(){var d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
+ var dayKey=function(){var d=(window.__f2sDayNow?window.__f2sDayNow():new Date());return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
  var esc=function(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
  
  /* Notifications (service-worker based so they also show when the tab is in the background) */
@@ -36743,7 +36770,7 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
  function hm(sec){sec=Math.round(sec||0);var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60);return h?h+'h '+m+'m':m+'m'}
  function weekData(){
   var d=ld('f2s_study_system_v1',{}),S=d.sessions||[],T=d.tasks||[],days=[],per={},subj={},i;
-  for(i=6;i>=0;i--){var x=new Date();x.setDate(x.getDate()-i);days.push(dk(x))}
+  for(i=6;i>=0;i--){var x=(window.__f2sDayNow?window.__f2sDayNow():new Date());x.setDate(x.getDate()-i);days.push(dk(x))}
   var ss=S.filter(function(s){return s&&days.indexOf(s.date)>=0});
   ss.forEach(function(s){var n=+s.seconds||0;per[s.date]=(per[s.date]||0)+n;var k=s.subject||'Focused study';subj[k]=(subj[k]||0)+n});
   var total=0;Object.keys(per).forEach(function(k){total+=per[k]});
@@ -37108,7 +37135,7 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
     good:{label:'DAILY GOOD HABIT',ico:'🌿',empty:'Set good habit',hint:'Tap once every day to add +1 day.'},
     bad:{label:'AWAY FROM BAD HABIT',ico:'🛡️',empty:'Set bad habit',hint:'Tap once every day to confirm. If you miss a day, the count restarts from 0.'}
   };
-  function today(){try{return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka'}).format(new Date())}catch(e){return new Date().toISOString().slice(0,10)}}
+  function today(){try{return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka'}).format((window.__f2sDayNow?window.__f2sDayNow():new Date()))}catch(e){return new Date().toISOString().slice(0,10)}}
   function prev(d){var p=d.split('-').map(Number),t=new Date(Date.UTC(p[0],p[1]-1,p[2]-1));return t.toISOString().slice(0,10)}
   function load(k){var o=null;try{o=JSON.parse(localStorage.getItem(KEYS[k])||'null')}catch(e){}
     o=o||{title:'',target:0,count:0,last:''};
@@ -37673,7 +37700,7 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
   }
   try {
     P.addListener('toggle', function () {
-      var b = document.getElementById('f2ssStart'); if (b) b.click();
+      var b = document.getElementById('f2ssStart'); if (b) { window.__f2sExt = true; try { b.click(); } finally { window.__f2sExt = false; } }
     });
   } catch (_) {}
   setInterval(function () {
@@ -40384,7 +40411,7 @@ html body #f2sEducationGroups{padding-bottom:56px!important}
   g('b').title=running?'Pause':'Start / Resume';
  }
  function stop(){try{obs&&obs.disconnect()}catch(e){}clearInterval(iv);obs=iv=null;pipWin=null}
- function toggle(){var s=$('f2ssStart');if(s)s.click();setTimeout(sync,150)}
+ function toggle(){var s=$('f2ssStart');if(s){window.__f2sExt=true;try{s.click()}finally{window.__f2sExt=false}}setTimeout(sync,150)}
  async function open(){
   if(offline())return;
   if(pipWin&&!pipWin.closed){pipWin.focus();return}
