@@ -30493,6 +30493,51 @@ body:has(.elg.open) #f2sGlobalNav,body:has(.elg.open) .f2s-more-menu,body:has(.e
  function startCore(){if(running)return;if(window.__f2sPrayerActivityActive){elgPrayerEnd();window.__f2sPrayerActivityActive=false;document.getElementById('f2ssPrayer')?.classList.remove('on')}ensurePid();brkEnd();running=true;startedAt=Date.now();try{window.__f2ssSubBegin&&window.__f2ssSubBegin()}catch(_){}tick=setInterval(render,500);window.__f2sGroupActivity?.('studying');render();window.__f2sPersistMainTimer?.()}
  function pause(){if(!running)return;try{window.__f2ssSubEnd&&window.__f2ssSubEnd()}catch(_){}window.__f2sLastStopAt=Date.now();{const _seg=Math.max(0,Math.floor((Date.now()-startedAt)/1000));if(_seg>=1)pausedSegs.push({start:startedAt,end:Date.now(),seconds:_seg,subject:activeTaskText||'Focused study',color:activeTaskColor||''})}window.__f2sPendingStopSec=(Number(window.__f2sPendingStopSec)||0)+Math.max(0,Math.floor((Date.now()-startedAt)/1000));elapsed=current();running=false;clearInterval(tick);window.__f2sGroupActivity?.('break');brkBegin();render();window.__f2sPersistMainTimer?.()}
  function reset(){pause();brkEnd();elapsed=0;pausedSegs=[];pendingPid='';render();window.__f2sPersistMainTimer?.()}
+ /* Study-day rollover: when the study day moves forward (e.g. 04:00), bank whatever the timer holds into the day it belongs to
+    and start the new day from zero, so unfinished/paused time never carries into the next day. A running timer keeps running. */
+ let __rdLast=today(),__rdSeen=Date.now();
+ function __rollover(){
+  try{
+   const now=Date.now(),t=today();
+   if(t===__rdLast){__rdSeen=now;return}
+   if(t<__rdLast){__rdLast=t;__rdSeen=now;return}
+   const prev=__rdLast,cut=Math.min(now,window.__f2sDayBoundaryAfter?window.__f2sDayBoundaryAfter(__rdSeen):now);
+   __rdLast=t;__rdSeen=now;
+   const wasRunning=!!running;
+   let sec=Math.max(0,Math.floor(Number(elapsed)||0));
+   const segs=(pausedSegs||[]).map(g=>({start:g.start,end:g.end,seconds:g.seconds}));
+   if(wasRunning){const s0=Number(startedAt)||cut,e0=Math.max(s0,cut),part=Math.floor((e0-s0)/1000);if(part>=1){segs.push({start:s0,end:e0,seconds:part});sec+=part}}
+   if(sec>=1){
+    data.sessions.push({subject:activeTaskText||'Focused study',seconds:sec,date:prev,at:cut-1,pid:newPid(),...(segs.length?{startedAt:Number(segs[0].start)||undefined,maxSeg:segs.reduce((a,g)=>Math.max(a,Number(g.seconds)||0),0),segs:segs.slice(-50)}:{}),color:activeTaskColor||''});
+   }
+   elapsed=0;pausedSegs=[];pendingPid='';
+   if(wasRunning)startedAt=Math.max(cut,Number(startedAt)||cut); else {activeTaskText='';activeTaskColor=''}
+   save();render();window.__f2sPersistMainTimer?.();
+  }catch(e){console.warn('[F2S rollover]',e)}
+ }
+ setInterval(__rollover,5000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)__rollover()});
+ window.addEventListener('f2s:newday',__rollover);
+ window.addEventListener('f2s:daystart',()=>{__rdLast=today();__rdSeen=Date.now()});
+ /* One-time repair: a session saved after a missed rollover holds time that belongs to an earlier day (seconds far above what its segments cover).
+    Keep only the covered part on its own day and move the rest to the previous day. */
+ function __repairCarry(){
+  try{
+   let changed=false;const now=Date.now(),off=(window.__f2sDayStartMin||0)*60000,list=data.sessions||[];
+   list.slice().forEach(x=>{
+    if(!x||x._cf||!Array.isArray(x.segs)||!x.segs.length||String(x.date||'')<'2026-12-13')return;
+    const sum=x.segs.reduce((a,g)=>a+(Number(g&&g.seconds)||0),0),rem=(Number(x.seconds)||0)-sum;
+    if(!(rem>=1800&&sum*20<rem))return;
+    const dt=new Date(x.date+'T12:00:00');dt.setDate(dt.getDate()-1);
+    let at=new Date(x.date+'T00:00:00').getTime()+off-1;while(list.some(y=>y&&Number(y.at)===at))at--;
+    x.seconds=sum;x._e=now;x._cf=1;
+    list.push({subject:x.subject||'Focused study',seconds:rem,date:dayKey(dt),at,pid:newPid(),color:x.color||'',_e:now,_cf:1});
+    changed=true;
+   });
+   if(changed){save();try{window.__f2sHWSet&&window.__f2sHWSet(totalFor(y=>y.date===today())+current(),true)}catch(_){}render();window.__f2sPersistMainTimer?.()}
+  }catch(e){console.warn('[F2S carry repair]',e)}
+ }
+ setTimeout(__repairCarry,2500);setTimeout(__repairCarry,12000);
  function finish(){if(current()<1)return;if(window.__tsGate)window.__tsGate('stop',finishCore);else finishCore()}
  function finishCore(){const seconds=current();if(seconds<1)return;pause();brkEnd();const _sg=(pausedSegs||[]).map(g=>({start:g.start,end:g.end,seconds:g.seconds}));const _byDay=new Map(),_td=today(),dk=t=>dayKey(window.__f2sDayNow?window.__f2sDayNow(t):new Date(t));const _add=(k,g)=>{let o=_byDay.get(k);if(!o){o={segs:[],sec:0};_byDay.set(k,o)}o.segs.push(g);o.sec+=g.seconds};_sg.forEach(g=>{let s=Number(g.start),e=Number(g.end),left=Number(g.seconds)||0; if(!s||!e||e<=s){_add(_td,g);return} let guard=0; while(dk(s)!==dk(e)&&guard++<40){const m=window.__f2sDayBoundaryAfter?window.__f2sDayBoundaryAfter(s):(()=>{const d=new Date(s);d.setHours(24,0,0,0);return d.getTime()})(),part=Math.min(left,Math.max(0,Math.round((m-s)/1000)));if(part>=1)_add(dk(s),{start:s,end:m,seconds:part});left-=part;s=m} if(left>=1)_add(dk(e),{start:s,end:e,seconds:left})});{const used=[..._byDay.values()].reduce((a,o)=>a+o.sec,0),rem=seconds-used;if(rem>0){let o=_byDay.get(_td);if(!o){o={segs:[],sec:0};_byDay.set(_td,o)}o.sec+=rem}}if(!_byDay.size)_byDay.set(_td,{segs:[],sec:seconds});const _keys=[..._byDay.keys()].sort(),_last=_keys[_keys.length-1],_pid=pendingPid||newPid(),_color=activeTaskColor||taskColorForSubject(activeTaskText,today())||'';_keys.forEach((k,i)=>{const o=_byDay.get(k),isL=k===_last,endMs=o.segs.length?Number(o.segs[o.segs.length-1].end):0; data.sessions.push({subject:activeTaskText||'Focused study',seconds:o.sec,date:k,at:(isL&&k===_td)||!endMs?Date.now():endMs-1+i,pid:isL?_pid:newPid(),...(o.segs.length?{startedAt:Number(o.segs[0].start)||undefined,maxSeg:o.segs.reduce((a,g)=>Math.max(a,Number(g.seconds)||0),0),segs:o.segs.slice(-50)}:{}),color:_color})});save();elapsed=0;pausedSegs=[];activeTaskText='';activeTaskColor='';pendingPid='';render();window.__f2sPersistMainTimer?.();toast('Study session saved on this device.')}
  /* ===== F2S sub task sheet: tap a sub task -> compact sheet (timer + edit) ===== */
