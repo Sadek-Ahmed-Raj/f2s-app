@@ -1,6 +1,29 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script id="f2s-cool-v1">
+/* Battery/heat saver: throttle timers in background, rest endless animations when idle, no backdrop blur. */
+(function(){
+ var si=window.setInterval.bind(window);
+ window.setInterval=function(fn,ms){
+  if(typeof fn!=='function')return si.apply(null,arguments);
+  var args=[].slice.call(arguments,2),last=0;
+  return si(function(){var n=Date.now();if(document.hidden&&n-last<10000)return;last=n;fn.apply(window,args)},ms);
+ };
+ var touched=Date.now(),paused=[];
+ function rest(){
+  if(!document.getAnimations)return;
+  document.getAnimations().forEach(function(a){
+   try{if(a.playState==='running'&&a.effect.getTiming().iterations===Infinity){a.pause();paused.push(a)}}catch(_){}
+  });
+ }
+ function wake(){touched=Date.now();paused.splice(0).forEach(function(a){try{if(a.playState==='paused')a.play()}catch(_){}})}
+ ['pointerdown','touchstart','keydown','scroll','wheel'].forEach(function(e){addEventListener(e,wake,{capture:true,passive:true})});
+ document.addEventListener('visibilitychange',function(){document.hidden?rest():wake()});
+ si(function(){if(!document.hidden&&Date.now()-touched>20000)rest()},5000);
+})();
+</script>
+<style>*,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}</style>
 <style id="f2s-boot-splash-css">
 #f2sBootSplash{position:fixed;inset:0;z-index:2147483647;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;transition:opacity .22s ease}
 #f2sBootSplash.out{opacity:0;pointer-events:none}
@@ -15471,10 +15494,6 @@ async function loadF2SDailyAyahCard(){
     </div>
     <div class="f2s-global-challenges"><div class="f2s-global-chain-heading"><div><div class="f2s-ch-kicker">YOUR CHALLENGE CHAINS</div><small>Each cycle keeps its own timeline</small></div><span class="f2s-chain-count">${chains.length} ACTIVE ${chains.length===1?'CYCLE':'CYCLES'}</span></div><div class="f2s-global-chain-list">${chainNames||'<span class="f2s-ch-note">No active challenge cycles yet. Join a challenge to begin a new chain.</span>'}</div><p class="f2s-ch-note">Only running challenge cycles appear here. Leaving, expiry or completion removes that cycle from the live chain; its history and Global T5 check-ins remain preserved.</p></div>
   </section>
-  <section class="f2s-ch-card f2s-calendar-independent-card f2s-calendar-dhikr-card" aria-label="Daily Dhikr Checklist">
-    <div class="f2s-calendar-independent-heading"><div><div class="f2s-ch-kicker">WEEKLY COMMUNITY DHIKR</div><h3>Daily Dhikr Checklist</h3><p class="f2s-ch-note">Take part in the weekly F2S Dhikr checklist and vote.</p></div><span class="f2s-calendar-card-mark">✦</span></div>
-    <div id="f2sWednesdayTasbihCalendar" class="f2s-wed-poll-mount"></div>
-  </section>
   ${checked&&selected===data.active_checkin_date?'<section class="f2s-ch-card f2s-calendar-independent-card f2s-calendar-submission-card" aria-label="T5 Submission Card"><div class="f2s-calendar-independent-heading"><div><div class="f2s-ch-kicker">T5 COMPLETION</div><h3>T5 Submission Card</h3></div><span class="f2s-calendar-card-mark">✓</span></div><div id="f2sAyahCardHost" aria-live="polite"></div></section>':''}
   <section class="f2s-ch-card f2s-calendar-independent-card f2s-calendar-submission-rules" aria-label="Submission Rules" style="padding:18px;margin-top:2px">
     <div style="text-align:center;padding:4px 3px 14px">
@@ -22983,7 +23002,15 @@ body.f2s-board-exclusive #f2sBoardExclusivePage{display:block}
   dateInput.addEventListener('change',()=>{if(dateInput.value&&dateInput.value<=today)loadDailyT5Board(dateInput.value);else dateInput.value=today;});
   loadDailyT5Board(dateInput.value||today);
  }
- function render(){if(window.__f2sBoardLiveRefresh)clearInterval(window.__f2sBoardLiveRefresh);document.body.classList.remove('f2s-feed-exclusive','f2s-challenge-open','f2s-board-page');const feedPage=document.querySelector('#f2sFeedExclusivePage');if(feedPage)feedPage.innerHTML='';page.innerHTML=boardMarkup();document.body.classList.add('f2s-board-exclusive');loadCoreBoardStandings();window.__f2sBoardLiveRefresh=setInterval(()=>{if(document.body.classList.contains('f2s-board-exclusive'))loadCoreBoardStandings();},30000);loadPreviousT5Weeks();page.querySelectorAll('[data-board-tab]').forEach(b=>b.addEventListener('click',()=>{page.querySelectorAll('[data-board-tab]').forEach(x=>x.classList.toggle('active',x===b));page.querySelectorAll('[data-board-panel]').forEach(x=>x.classList.toggle('active',x.dataset.boardPanel===b.dataset.boardTab));}));page.querySelectorAll('[data-t5-view]').forEach(b=>b.addEventListener('click',()=>{page.querySelectorAll('[data-t5-view]').forEach(x=>{const active=x===b;x.classList.toggle('active',active);x.setAttribute('aria-selected',String(active));});page.querySelectorAll('[data-t5-panel]').forEach(panel=>{const active=panel.dataset.t5Panel===b.dataset.t5View;panel.classList.toggle('active',active);panel.hidden=!active;});if(b.dataset.t5View==='daily')bindDailyT5Board();}));page.querySelectorAll('[data-board-view]').forEach(b=>b.addEventListener('click',()=>{page.querySelectorAll('[data-board-view]').forEach(x=>{const active=x===b;x.classList.toggle('active',active);x.setAttribute('aria-selected',String(active))});page.querySelectorAll('[data-board-view-panel]').forEach(panel=>{panel.hidden=panel.dataset.boardViewPanel!==b.dataset.boardView});}));const open=$('#f2sBoardOpenChallenge');if(open)open.onclick=()=>{document.body.classList.remove('f2s-board-exclusive');const b=nav.querySelector('[data-dest="challenge"]');if(b)b.click()};loadChallengeBoard();}
+ let builtAt=0;
+ const ready=()=>builtAt&&Date.now()-builtAt<300000&&page.firstElementChild;
+ const live=()=>{window.__f2sBoardLiveRefresh=setInterval(()=>{if(document.body.classList.contains('f2s-board-exclusive'))loadCoreBoardStandings();},30000)};
+ window.addEventListener('f2s:auth-ready',()=>{builtAt=0});
+ /* fill the hidden Board page while the app is idle, so the first visit is ready too */
+ const prewarm=()=>setTimeout(()=>(window.requestIdleCallback||setTimeout)(()=>{if(!document.hidden&&window.f2sSupabase&&!ready()&&!document.body.classList.contains('f2s-board-exclusive'))try{build()}catch(_){}}),2500);
+ if(document.readyState==='complete')prewarm();else window.addEventListener('load',prewarm,{once:true});
+ function render(){if(window.__f2sBoardLiveRefresh)clearInterval(window.__f2sBoardLiveRefresh);document.body.classList.remove('f2s-feed-exclusive','f2s-challenge-open','f2s-board-page');const feedPage=document.querySelector('#f2sFeedExclusivePage');if(feedPage)feedPage.innerHTML='';document.body.classList.add('f2s-board-exclusive');if(ready()){loadCoreBoardStandings();live();return}build();live();}
+ function build(){builtAt=Date.now();page.innerHTML=boardMarkup();loadCoreBoardStandings();loadPreviousT5Weeks();page.querySelectorAll('[data-board-tab]').forEach(b=>b.addEventListener('click',()=>{page.querySelectorAll('[data-board-tab]').forEach(x=>x.classList.toggle('active',x===b));page.querySelectorAll('[data-board-panel]').forEach(x=>x.classList.toggle('active',x.dataset.boardPanel===b.dataset.boardTab));}));page.querySelectorAll('[data-t5-view]').forEach(b=>b.addEventListener('click',()=>{page.querySelectorAll('[data-t5-view]').forEach(x=>{const active=x===b;x.classList.toggle('active',active);x.setAttribute('aria-selected',String(active));});page.querySelectorAll('[data-t5-panel]').forEach(panel=>{const active=panel.dataset.t5Panel===b.dataset.t5View;panel.classList.toggle('active',active);panel.hidden=!active;});if(b.dataset.t5View==='daily')bindDailyT5Board();}));page.querySelectorAll('[data-board-view]').forEach(b=>b.addEventListener('click',()=>{page.querySelectorAll('[data-board-view]').forEach(x=>{const active=x===b;x.classList.toggle('active',active);x.setAttribute('aria-selected',String(active))});page.querySelectorAll('[data-board-view-panel]').forEach(panel=>{panel.hidden=panel.dataset.boardViewPanel!==b.dataset.boardView});}));const open=$('#f2sBoardOpenChallenge');if(open)open.onclick=()=>{document.body.classList.remove('f2s-board-exclusive');const b=nav.querySelector('[data-dest="challenge"]');if(b)b.click()};loadChallengeBoard();}
  function leave(){if(window.__f2sBoardLiveRefresh)clearInterval(window.__f2sBoardLiveRefresh);document.body.classList.remove('f2s-board-exclusive')}
  nav.addEventListener('click',e=>{const b=e.target.closest('button[data-dest="leaderboard"]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();document.body.classList.remove('f2s-feed-exclusive','f2s-challenge-open','f2s-board-page');const feedPage=document.querySelector('#f2sFeedExclusivePage');if(feedPage)feedPage.innerHTML='';const challengeShell=document.querySelector('#f2sChallengeShell');if(challengeShell)challengeShell.classList.remove('show');history.pushState({f2sType:'page',f2sPage:'board'},'','#/board');window.__f2sCurrentPage='board';render();nav.querySelectorAll('button[data-dest]').forEach(x=>x.classList.toggle('active',x===b));},{capture:true});
  nav.addEventListener('click',e=>{const b=e.target.closest('button[data-dest]');if(!b||b.dataset.dest==='leaderboard'||b.dataset.dest==='feed')return;leave();},{capture:true});
@@ -30822,7 +30849,11 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-time-one]'
  }
  taskDialog.addEventListener('click',e=>{const colorToggle=e.target.closest('[data-color-toggle]');if(colorToggle){const id=colorToggle.dataset.colorToggle,pop=taskDialog.querySelector(`[data-color-popover="${id}"]`),was=pop?.classList.contains('open');taskDialog.querySelectorAll('.f2ss-color-popover.open').forEach(x=>x.classList.remove('open'));if(pop&&!was)pop.classList.add('open');return}if(e.target.closest('[data-color-close]')){e.target.closest('.f2ss-color-popover').classList.remove('open');return}const colorSwatch=e.target.closest('[data-task-color]');if(colorSwatch){const id=colorSwatch.dataset.colorInput,input=$(id),color=colorSwatch.dataset.taskColor;if(input)input.value=color;taskDialog.querySelectorAll(`[data-color-input="${id}"]`).forEach(x=>x.classList.toggle('selected',x===colorSwatch));const trigger=taskDialog.querySelector(`[data-color-toggle="${id}"]`);if(trigger){const dot=trigger.querySelector('.f2ss-color-trigger-dot'),label=trigger.querySelector('span:nth-child(2)');if(dot)dot.style.setProperty('--task-color',color);if(label)label.textContent='Change color'}taskDialog.querySelector(`[data-color-popover="${id}"]`)?.classList.remove('open');return}if(!e.target.closest('.f2ss-color-picker'))taskDialog.querySelectorAll('.f2ss-color-popover.open').forEach(x=>x.classList.remove('open'));const timeOpen=e.target.closest('[data-time-open]');if(timeOpen){const key=timeOpen.dataset.timeOpen;taskDialog.querySelectorAll('.f2ss-time-options.is-open').forEach(x=>{if(x.dataset.timeOptions!==key)x.classList.remove('is-open')});taskDialog.querySelector(`[data-time-options="${key}"]`)?.classList.toggle('is-open');return}const timeValue=e.target.closest('[data-time-value]');if(timeValue){const field=timeValue.closest('.f2ss-time-field'),hidden=field.querySelector('input[type=hidden]'),trigger=field.querySelector('.f2ss-time-trigger span');hidden.value=timeValue.dataset.timeValue;trigger.textContent=hidden.value==='AM'||hidden.value==='PM'?hidden.value:String(hidden.value).padStart(2,'0');field.querySelectorAll('[data-time-value]').forEach(b=>b.classList.toggle('selected',b===timeValue));field.querySelector('.f2ss-time-options').classList.remove('is-open');return}if(!e.target.closest('.f2ss-time-field'))taskDialog.querySelectorAll('.f2ss-time-options.is-open').forEach(x=>x.classList.remove('is-open'));if(e.target===taskDialog||e.target.closest('[data-dialog-cancel]')){closeTaskDialog();return}if(e.target.closest('[data-dialog-create]')){const text=$('f2ssNewTaskName').value.trim();if(!text){$('f2ssNewTaskName').focus();toast('Enter a task name first.');return}const taskDate=addTaskContext==='planner'?($('f2ssNewTaskDate')?.value||today()):selectedTodoDate;if(addTaskContext==='timer'&&data.tasks.some(x=>x.date===taskDate&&x.repeatForeverDaily&&(!x.repeatGroup||!data.tasks.some(y=>y.repeatGroup===x.repeatGroup&&y.date<taskDate))&&String(x.text||'').trim().toLocaleLowerCase()===text.toLocaleLowerCase())){const alert=$('f2ssDuplicateNameAlert');if(alert)alert.hidden=false;$('f2ssNewTaskName').focus();return}const repeatDays=Array.from($('f2ssNewTaskRepeat').querySelectorAll('input:checked')).map(x=>x.value);if(addTaskContext==='planner'&&!taskDate){toast('Choose a planner date.');return}addTaskWithRepeat({text,done:false,subTasks:[],date:taskDate,...(addTaskContext==='planner'?{source:'planner'}:{}),time:readTime('f2ssNewTaskTime'),endTime:readTime('f2ssNewTaskEndTime'),duration:readTimeRangeDuration('f2ssNewTaskTime','f2ssNewTaskEndTime'),color:$('f2ssNewTaskColor')?.value||'',repeatDays,...(addTaskContext==='timer'?{repeatForeverDaily:true,repeatDays:['0','1','2','3','4','5','6']}:{})});selectedTodoDate=taskDate;save();closeTaskDialog();render();toast(addTaskContext==='planner'?'Scheduled task added to Planner, To-Do and Timer.':addTaskContext==='timer'?'Daily repeating timer task added.':'Individual task added.');addTaskContext='todo';return}const task=data.tasks[dialogTaskIndex];if(!task)return;const delSub=e.target.closest('[data-dialog-delete-sub]');if(delSub){task.subTasks.splice(Number(delSub.dataset.dialogDeleteSub),1);save();openTaskDialog('edit',dialogTaskIndex);return}if(e.target.closest('[data-dialog-remove]')){if(activeTaskText===task.text){if(running)pause();activeTaskText='';activeTaskColor='';elapsed=0;pausedSegs=[]}const group=task.repeatGroup;if(group)data.tasks=data.tasks.filter(x=>x.repeatGroup!==group);else data.tasks.splice(dialogTaskIndex,1);save();closeTaskDialog();render();toast('Task removed.');return}if(e.target.closest('[data-dialog-add-sub]')){const v=$('f2ssSubtaskInput').value.trim();if(!v)return;task.subTasks=task.subTasks||[];task.subTasks.push({text:v,done:false});save();closeTaskDialog();render();toast('Sub task added.');return}if(e.target.closest('[data-dialog-save]')){const v=$('f2ssEditTaskInput').value.trim();if(!v){toast('Task name cannot be empty.');return}if(task.repeatForeverDaily&&data.tasks.some((x,i)=>i!==dialogTaskIndex&&x.repeatForeverDaily&&x.repeatGroup!==task.repeatGroup&&String(x.text||'').trim().toLocaleLowerCase()===v.toLocaleLowerCase())){toast('A Timer Task with this name already exists.');$('f2ssEditTaskInput').focus();return}const old=task.text;task.text=v;task.time=readTime('f2ssEditTaskTime');task.endTime=readTime('f2ssEditTaskEndTime');task.duration=readTimeRangeDuration('f2ssEditTaskTime','f2ssEditTaskEndTime');task.color=$('f2ssEditTaskColor')?.value||'';const nextDays=Array.from($('f2ssEditTaskRepeat').querySelectorAll('input:checked')).map(x=>x.value);const group=task.repeatGroup;const baseDate=task.date||today();const updated={...task,text:v,time:task.time,endTime:task.endTime,duration:task.duration,repeatDays:nextDays};if(group){/* Replace every generated occurrence, anchored to the exact date being edited. */data.tasks=data.tasks.filter(x=>x.repeatGroup!==group);if(nextDays.length){const start=new Date(baseDate+'T12:00:00');for(let n=0;n<(task.repeatForeverDaily?3650:60);n++){const d=new Date(start);d.setDate(start.getDate()+n);if(task.repeatForeverDaily||nextDays.includes(String(d.getDay())))data.tasks.push({...updated,date:dayKey(d),repeatGroup:group,repeatForeverDaily:!!task.repeatForeverDaily});}}else{const one={...updated,date:baseDate};delete one.repeatGroup;data.tasks.push(one);}}else{/* Upgrade a one-off task into a recurring series without retaining its old-date copy. */data.tasks.splice(dialogTaskIndex,1);if(nextDays.length){const newGroup='r'+Date.now()+'_'+Math.random().toString(36).slice(2,7);const start=new Date(baseDate+'T12:00:00');for(let n=0;n<(task.repeatForeverDaily?3650:60);n++){const d=new Date(start);d.setDate(start.getDate()+n);if(task.repeatForeverDaily||nextDays.includes(String(d.getDay())))data.tasks.push({...updated,date:dayKey(d),repeatGroup:newGroup,repeatForeverDaily:!!task.repeatForeverDaily});}}else{const one={...updated,date:baseDate};delete one.repeatGroup;data.tasks.push(one);}}if(activeTaskText===old)activeTaskText=v;save();closeTaskDialog();render();toast('Task details and repeat schedule updated.')}});
  $('f2ssTaskTimers').addEventListener('keydown',e=>{if(e.key==='Escape')closeTaskDialog()});
- $('f2ssOpenAddTask').addEventListener('click',()=>openTaskDialog('add',-1,'todo'));$('f2ssOpenPlannerAddTask').addEventListener('click',()=>openTaskDialog('add',-1,'planner'));$('f2ssOpenTimerAddTask').addEventListener('click',()=>openTaskDialog('add',-1,'timer'));
+ window.__f2ssSetTaskDone=(text,date,done)=>{const t=data.tasks.find(x=>String(x.text||'')===text&&x.date===date&&!!x.done!==done);if(t){t.done=done;save();render()}return true};
+ window.__f2ssAddTask=(text,date,color)=>{if(!data.tasks.some(x=>String(x.text||'')===text&&x.date===date)){data.tasks.push({text,done:false,subTasks:[],date,time:'',endTime:'',duration:null,color:color||'',repeatDays:[],_u:Date.now()});save();render()}return true};
+ window.__f2ssStopSession=()=>{window.__f2sExt=true;try{finish()}finally{window.__f2sExt=false}return true};
+ window.__f2ssPickTask=(text,color)=>{if(running)return false;if(activeTaskText&&activeTaskText!==text&&elapsed>0){data.sessions.push({subject:activeTaskText,seconds:elapsed,date:today(),at:Date.now(),pid:pendingPid||newPid(),color:activeTaskColor||taskColorForSubject(activeTaskText,today())||''});elapsed=0;pendingPid=''}activeTaskText=text;activeTaskColor=color||'';save();render();window.__f2sPersistMainTimer?.();return true};
+$('f2ssOpenAddTask').addEventListener('click',()=>openTaskDialog('add',-1,'todo'));$('f2ssOpenPlannerAddTask').addEventListener('click',()=>openTaskDialog('add',-1,'planner'));$('f2ssOpenTimerAddTask').addEventListener('click',()=>openTaskDialog('add',-1,'timer'));
  $('f2ssCheckinDate').value=today();$('f2ssCheckinDate').addEventListener('change',renderCheckins);window.addEventListener('f2s:daystart',()=>{$('f2ssCheckinDate').value=today();renderCheckins()});
  const goalModal=$('f2ssGoalModal');const closeGoalModal=()=>goalModal.classList.remove('open');const AV_GROUPS={girls:[['Avatar 1',[0,11,6,1,9,10]],['Avatar 2',[7,2,4,5,8,3]]],boys:[['Avatar 1',[12,13,14,15,16,17]],['Avatar 2',[18,19,20,21,22,23]]]};let avTab=null;
 const studyAvName=i=>(i<12?(window.__f2sFemaleStudyNames||[])[i]:(window.__f2sMaleStudyNames||[])[i-12])||('Avatar '+(i+1));
@@ -36741,7 +36772,10 @@ body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-menu-popover:not([hidden
   for(var i=0;i<N;i++)v.setInt16(44+i*2,Math.round(24*Math.sin(2*Math.PI*30*i/8000)),true);
   return URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
  }
- function getAudio(){if(!audio){audio=new Audio(wav());audio.loop=true;audio.preload='auto';audio.volume=1;audio.setAttribute('playsinline','');audio.addEventListener('pause',function(){setTimeout(function(){if(state().running&&audio.paused)audio.play().catch(function(){})},400)})}return audio}
+ var NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+ /* APK: the native notification counts by itself, so no silent audio is needed */
+ var NOAUDIO={paused:false,play:function(){return Promise.resolve()},pause:function(){}};
+ function getAudio(){if(NATIVE)return NOAUDIO;if(!audio){audio=new Audio(wav());audio.loop=true;audio.preload='auto';audio.volume=1;audio.setAttribute('playsinline','');audio.addEventListener('pause',function(){setTimeout(function(){if(state().running&&audio.paused)audio.play().catch(function(){})},400)})}return audio}
  function state(){try{return window.__f2sMainTimerState&&window.__f2sMainTimerState()||{}}catch(_){return{}}}
  function subject(){try{var s=JSON.parse(localStorage.getItem(KEY)||'null');return(s&&s.task&&String(s.task).trim())||'Focused study'}catch(_){return'Focused study'}}
  function fmt(sec){sec=Math.max(0,Math.floor(sec));var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60,p=function(x){return String(x).padStart(2,'0')};return(h?p(h)+':':'')+p(m)+':'+p(s)}
@@ -36862,7 +36896,7 @@ body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-menu-popover:not([hidden
  }
  document.addEventListener('visibilitychange',function(){if(!document.hidden){if(state().running)lock();sync(true)}});
  setInterval(function(){sync(false)},1000);
- try{var wk=new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(1)},1000)'],{type:'text/javascript'})));wk.onmessage=function(){sync(false)}}catch(_){}
+ try{if(!NATIVE){var wk=new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(1)},1000)'],{type:'text/javascript'})));wk.onmessage=function(){sync(false)}}}catch(_){}
  window.addEventListener('pagehide',unlock);
 })();
 </script>
@@ -38971,11 +39005,11 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
   function plug(n){try{if(C.Plugins&&C.Plugins[n])return C.Plugins[n];return C.registerPlugin(n)}catch(e){return null}}
   var AB=plug('AppBlocker'),TN=plug('F2STimerNotif');
   var items=[
-   {id:'notifications',ic:'🔔',t:'Notifications',d:'Study timer, prayer alerts and reminders.',get:function(s){return s.notifications},act:function(){return AB.requestNotifications()}},
-   {id:'usage',ic:'📊',t:'Usage access',d:'Needed to detect other apps while you study.',get:function(s){return s.usage},act:function(){return AB.openUsageSettings()}},
-   {id:'overlay',ic:'🪟',t:'Display over other apps',d:'Shows the study screen when a blocked app opens.',get:function(s){return s.overlay},act:function(){return AB.openOverlaySettings()}},
-   {id:'battery',ic:'🔋',t:'Battery: no restrictions',d:'Keeps the timer and prayer alarms alive in background.',get:function(s){return s.battery},act:function(){return TN.openBatterySettings()}},
-   {id:'popup',ic:'📲',t:'Pop-up windows (Xiaomi/MIUI)',d:'Only on Xiaomi/Redmi/POCO: allow "Display pop-up windows while running in background".',manual:true,act:function(){return AB.openMiuiPermissions()}}
+   {id:'notifications',ic:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>',t:'Notifications',d:'Timer controls, prayer alerts and reminders.',get:function(s){return s.notifications},act:function(){return AB.requestNotifications()}},
+   {id:'usage',ic:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg>',t:'Usage access',d:'Detects distracting apps while you study.',get:function(s){return s.usage},act:function(){return AB.openUsageSettings()}},
+   {id:'overlay',ic:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="13" height="13" rx="2"/><rect x="9" y="9" width="12" height="12" rx="2"/></svg>',t:'Display over other apps',d:'Floating timer and the focus block screen.',get:function(s){return s.overlay},act:function(){return AB.openOverlaySettings()}},
+   {id:'battery',ic:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M22 11v2M7 10v4M11 10v4"/></svg>',t:'Battery: no restrictions',d:'Keeps alarms reliable when the screen is off.',get:function(s){return s.battery},act:function(){return TN.openBatterySettings()}},
+   {id:'popup',ic:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>',t:'Pop-up windows (Xiaomi/MIUI)',d:'Only on Xiaomi/Redmi/POCO: allow "Display pop-up windows while running in background".',manual:true,act:function(){return AB.openMiuiPermissions()}}
   ];
   var st={},box=null,seen={};
   async function refresh(){
@@ -38996,22 +39030,32 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
       if(!ok||it.manual){b.onclick=function(){seen[it.id]=1;try{Promise.resolve(it.act()).catch(function(){})}catch(e){}};}
       row.appendChild(b);list.appendChild(row);
     });
-    box.querySelector('.cont').textContent='Continue ('+n+'/'+items.length+')';
+    box.querySelector('.cont').textContent=n===items.length?'Get started':'Continue for now';
+    var pr=box.querySelector('.pr');pr.firstChild.style.width=(n*100/items.length)+'%';pr.nextSibling.textContent=n+' of '+items.length+' completed';
   }
   function vis(){if(!document.hidden)refresh()}
   function close(){try{localStorage.setItem(KEY,'1')}catch(e){}if(box){box.remove();box=null}document.removeEventListener('visibilitychange',vis)}
   function open(force){
     if(box||!AB)return;
     if(!force){try{if(localStorage.getItem(KEY))return}catch(e){}}
-    var css=document.createElement('style');css.textContent='#f2sPerm{position:fixed;inset:0;z-index:2147483000;background:#0b0f0d;color:#e9f1ec;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 22px) 18px calc(env(safe-area-inset-bottom,0px) + 18px);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}#f2sPerm h2{margin:6px 0 4px;font-size:22px}#f2sPerm p{margin:0 0 14px;color:#9db0a6;font-size:13px;line-height:1.5}#f2sPerm .pl{flex:1;overflow:auto}#f2sPerm .r{display:flex;align-items:center;gap:12px;padding:13px 4px;border-bottom:1px solid #1d2622}#f2sPerm .i{font-size:22px;width:36px;text-align:center}#f2sPerm .m{flex:1;min-width:0}#f2sPerm .m b{display:block;font-size:15px}#f2sPerm .m small{color:#8ea298;font-size:12px;line-height:1.4}#f2sPerm button{border:0;border-radius:999px;font-weight:700;font-size:13px;padding:9px 16px}#f2sPerm .go{background:#C9A24B;color:#17130A}#f2sPerm .ok{background:#16342a;color:#6fe3a5}#f2sPerm .cont{width:100%;margin-top:12px;padding:15px;font-size:15px;background:#C9A24B;color:#17130A;border-radius:14px}';
+    var css=document.createElement('style');css.textContent='#f2sPerm{position:fixed;inset:0;z-index:2147483000;background:radial-gradient(120% 50% at 50% 0,#12291f,#090e0c 70%);color:#eef5f1;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 28px) 20px calc(env(safe-area-inset-bottom,0px) + 16px);font-family:system-ui,sans-serif}#f2sPerm>*{width:100%;max-width:480px;margin-left:auto;margin-right:auto;box-sizing:border-box}#f2sPerm .k{color:#5ee6a8;font-size:11px;font-weight:700;letter-spacing:.18em}#f2sPerm h2{margin-top:8px;margin-bottom:8px;font-size:25px;line-height:1.2;color:#fff}#f2sPerm p{margin-top:0;margin-bottom:18px;color:#93a79c;font-size:13.5px;line-height:1.5}#f2sPerm .pr{height:4px;flex:none;border-radius:4px;background:#1d2b24;overflow:hidden}#f2sPerm .pr i{display:block;height:100%;width:0;background:#5ee6a8;transition:width .3s}#f2sPerm .pc{color:#93a79c;font-size:11px;margin-top:6px;margin-bottom:12px}#f2sPerm .pl{flex:1;overflow:auto}#f2sPerm .r{display:flex;align-items:center;gap:12px;padding:14px;margin-bottom:10px;border-radius:16px;background:#101a15;border:1px solid #1e2f26}#f2sPerm .i{width:40px;height:40px;flex:none;border-radius:12px;background:#173226;color:#5ee6a8;display:grid;place-items:center}#f2sPerm .i svg{width:20px;height:20px}#f2sPerm .m{flex:1;min-width:0}#f2sPerm .m b{display:block;font-size:14px}#f2sPerm .m small{display:block;margin-top:3px;color:#93a79c;font-size:12px;line-height:1.35}#f2sPerm .r button{flex:none;min-width:64px;height:34px;border-radius:99px;font:700 12.5px system-ui;border:0}#f2sPerm .go{background:#5ee6a8;color:#07130d}#f2sPerm .ok{background:#173226;color:#5ee6a8}#f2sPerm .cont{flex:none;height:50px;margin-top:8px;border:0;border-radius:14px;background:#e9f3ee;color:#08110d;font:700 15px system-ui}';
     box=document.createElement('div');box.id='f2sPerm';
-    box.innerHTML='<h2>Allow permissions</h2><p>F2S needs these to run the study timer, app blocker and prayer alarms properly. Tap Allow, then come back.</p><div class="pl"></div><button class="cont"></button>';
+    box.innerHTML='<div class="k">FAJR TO SUCCESS</div><h2>Set up your focus space</h2><p>Tap Allow, turn it on, then come back. App blocker permissions can wait if you don’t use it.</p><div class="pr"><i></i></div><small class="pc"></small><div class="pl"></div><button class="cont"></button>';
     box.appendChild(css);document.body.appendChild(box);
     box.querySelector('.cont').onclick=close;
     document.addEventListener('visibilitychange',vis);
     refresh();
   }
   window.f2sShowPermissions=function(){open(true)};
+  setTimeout(async function(){
+    try{
+      if(!localStorage.getItem(KEY)||box)return;
+      var day=new Date().toDateString();if(localStorage.getItem('f2s_perm_nag')===day)return;
+      var a=await AB.getStatus(),b=await TN.batteryStatus();
+      if(a.notifications&&b.ok)return;
+      localStorage.setItem('f2s_perm_nag',day);open(true);
+    }catch(e){}
+  },9000);
   function arm(){
     var sb=window.f2sSupabase;if(!sb){return setTimeout(arm,800)}
     sb.auth.getSession().then(function(r){if(r&&r.data&&r.data.session)setTimeout(function(){open(false)},1500)});
@@ -39220,8 +39264,7 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
     var d=activeDest();
     if(!logoSrc){var im=document.querySelector('.f2s-feed-logo img,.f2s-ch-mark img,.f2s-board-page-mark img,img[alt="F2S Logo"]');if(im&&im.src){logoSrc=im.src;logo.src=logoSrc;logo.hidden=false}}
     var title=TITLES[d]||'F2S';
-    if(d==='groups'){var gt=$('egTitle');if(gt&&gt.textContent.trim())title=gt.textContent.trim()}
-    if(titleEl.textContent!==title)titleEl.textContent=title;
+            if(titleEl.textContent!==title)titleEl.textContent=title;
     var eb=$('egBack'),es=$('egSearch'),eg=$('egBell'),onG=d==='groups';
     backBtn.hidden=!(onG&&eb&&!eb.hidden);searchBtn.hidden=!(onG&&es&&!es.hidden);
     var st=state(),logged=!!st.loggedIn||!!$('chAccountLogout');
@@ -39411,7 +39454,7 @@ function sheet(html){const d=document.createElement('div');d.className='f2s-inv'
 window.__f2sShowInvite=(id,name)=>{
  const link=SITE+'?join='+encodeURIComponent(id);
  const d=sheet('<div class="grip"></div><h3>Grow your study circle</h3><div data-n></div><div class="qr"></div><div class="hint">Point a phone camera here to join</div><a class="lk"></a><div class="acts"><button type="button" class="b" data-c>Copy link</button><button type="button" class="b p" data-s>Share link</button></div><ul><li>Share this link with the friends and groups you’d love to study with.</li><li>They open it, sign in, and take their seat in the group. A locked group will ask for its password.</li><li>No F2S app yet? They can get it from the same link, then tap the link once more.</li></ul>');
- d.firstChild.classList.add('f2s-iv');const nav=document.querySelector('#egRoomView .eg-roomnav');if(nav){const r=nav.getBoundingClientRect();if(r.height){d.style.bottom=Math.max(0,Math.round(window.innerHeight-r.top)+6)+'px';d.firstChild.style.maxHeight='100%';d.firstChild.style.borderRadius='22px';const btns=[...nav.querySelectorAll('button')],prev=btns.find(b=>b.classList.contains('on')),mark=t=>btns.forEach(b=>b.classList.toggle('on',b===t));mark(btns.find(b=>b.dataset.tab==='invite'));const shut=d.remove.bind(d);d.remove=()=>{if(!d.isConnected)return;shut();mark(prev)};nav.addEventListener('click',()=>d.remove(),{once:true,capture:true})}}d.querySelector('[data-x]').setAttribute('aria-label','Close');
+ d.firstChild.classList.add('f2s-iv');const nav=document.querySelector('#egRoomView .eg-roomnav');if(nav){const r=nav.getBoundingClientRect();if(r.height){if(r.width>r.height){d.style.bottom=Math.max(0,Math.round(window.innerHeight-r.top)+6)+'px';d.firstChild.style.maxHeight='100%';d.firstChild.style.borderRadius='22px'}const btns=[...nav.querySelectorAll('button')],prev=btns.find(b=>b.classList.contains('on')),mark=t=>btns.forEach(b=>b.classList.toggle('on',b===t));mark(btns.find(b=>b.dataset.tab==='invite'));const shut=d.remove.bind(d);d.remove=()=>{if(!d.isConnected)return;shut();mark(prev)};nav.addEventListener('click',()=>d.remove(),{once:true,capture:true})}}d.querySelector('[data-x]').setAttribute('aria-label','Close');
  d.querySelector('[data-n]').textContent=name;const a=d.querySelector('.lk');a.href=link;a.textContent=link;
  const draw=()=>new window.QRCode(d.querySelector('.qr'),{text:link,width:264,height:264});
  if(window.QRCode)draw();else{const q=document.createElement('script');q.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';q.onload=draw;document.head.appendChild(q)}
@@ -40732,7 +40775,7 @@ let n=0;
       var key=function(n){var x=new Date();x.setDate(x.getDate()+n);return x.getFullYear()+'-'+('0'+(x.getMonth()+1)).slice(-2)+'-'+('0'+x.getDate()).slice(-2)};
       var lo=key(-45),hi=key(60),ses={},tasks=[];
       (d.sessions||[]).forEach(function(x){if(!x||x.date<lo)return;var n=x.subject||'Focused study',k=x.date+'|'+n;var o=ses[k]||(ses[k]={d:x.date,n:n,s:0,c:x.color||''});o.s+=Number(x.seconds)||0});
-      (d.tasks||[]).forEach(function(t){if(t&&t.date>=lo&&t.date<=hi)tasks.push({t:String(t.text||''),d:t.date,x:!!t.done,c:t.color||''})});
+      (d.tasks||[]).forEach(function(t){if(t&&t.date>=lo&&t.date<=hi)tasks.push({t:String(t.text||''),d:t.date,x:!!t.done,c:t.color||'',m:t.time||''})});
       var J=function(k){try{return JSON.parse(localStorage.getItem(k)||'null')||{}}catch(_){return {}}};
       var j=JSON.stringify({s:Object.keys(ses).map(function(k){return ses[k]}),t:tasks,p:J('f2s_prayer_times_v1').t||{},city:J('f2s_prayer_settings_v1').city||'Dhaka',op:opacity(),wc:localStorage.getItem('f2s_widget_wallpaper')==='1'});
       if(j===last)return;last=j;
@@ -40757,7 +40800,7 @@ let n=0;
     else if(n<40)setTimeout(function(){add(n+1)},500);
   })(0);
   function gallery(){
-    var W=[['F2SWidgetProvider','Focus ring','◔ 1:25:00  ▶'],['F2SWidgetBProvider','Minimal timer','1:25:00  ▰▰▰▱▱'],['F2SWidgetProvider$T5','Daily T5','●●●○○○○○'],['F2SWidgetProvider$Mand','Mandatory','✓ ✓ ○ ○ ○ ○'],['F2SWidgetProvider$Twin','Today','◔ T5   ◑ Mandatory'],['F2SDataWidgets$Focus','Focus Distribution','▂ ▅ █ ▃ ▆ ▄ ▁'],['F2SDataWidgets$Week','Week','26 27 ㉘ 29 30'],['F2SDataWidgets$Tasks','Today Tasks','☐ Task  ☐ Task'],['F2SPrayerWidgets$Big','Prayer Card','Fajr  Dhuhr  Asr  Maghrib  Isha'],['F2SPrayerWidgets$Bar','Prayer Bar','☀ ▰▰▱▱▱ Time Ends'],['F2SPrayerWidgets$Circle','Prayer Circle','◔ Duha']];
+    var W=[['F2SWidgetProvider','Focus ring','◔ 1:25:00  ▶'],['F2SWidgetBProvider','Minimal timer','1:25:00  ▰▰▰▱▱'],['F2SWidgetProvider$T5','T5 Timeline','●─●─●─○─○'],['F2SWidgetProvider$T5List','T5 Ring + List','◔  ☑ ☐ ☑ ☐'],['F2SWidgetProvider$Mand','Mandatory','✓ ✓ ○ ○ ○ ○'],['F2SWidgetProvider$Twin','Today','◔ T5   ◑ Mandatory'],['F2SDataWidgets$Focus','Focus Distribution','▂ ▅ █ ▃ ▆ ▄ ▁'],['F2SDataWidgets$FocusBig','Focus Distribution XL','▂ ▅ █ ▃  ● ●'],['F2SGroupWidget','Group live','◉ ◉ ○ ○'],['F2SDataWidgets$Week','Week','26 27 ㉘ 29 30'],['F2SDataWidgets$Tasks','Today Tasks','☐ Task  ☐ Task'],['F2SPrayerWidgets$Big','Prayer Card','Fajr  Dhuhr  Asr  Maghrib  Isha'],['F2SPrayerWidgets$Bar','Prayer Bar','☀ ▰▰▱▱▱ Time Ends'],['F2SPrayerWidgets$Circle','Prayer Circle','◔ Duha']];
     var d=document.createElement('div');
     d.style.cssText='position:fixed;inset:0;z-index:2147483646;background:#07100d;color:#e8f3ee;overflow:auto;padding:20px 16px 40px;font:14px Inter,sans-serif';
     d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><b>Home screen widgets</b><button type="button" data-x style="background:none;border:0;color:#e8f3ee;font-size:22px">✕</button></div><div data-msg role="status" style="margin:10px 0;color:#e2bd78"></div><button type="button" data-perm style="display:none;margin-bottom:10px;padding:10px 14px;border:1px solid #5ee6a8;border-radius:10px;background:none;color:#5ee6a8">Allow permission</button>'+W.map(function(w){return '<div style="background:#15231e;border-radius:14px;padding:12px;margin-bottom:10px"><div style="background:#0c1512;border:1px solid #5ee6a833;border-radius:12px;padding:14px;text-align:center;color:#5ee6a8;white-space:pre">'+w[2]+'</div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><span>'+w[1]+'</span><button type="button" data-w="'+w[0]+'" style="padding:8px 18px;border:0;border-radius:10px;background:#5ee6a8;color:#0c1512;font-weight:700">Add</button></div></div>'}).join('');
@@ -40811,6 +40854,354 @@ html body :is(.f2s-board-page-brand,.f2s-feed-brand,.f2s-ch-brand):not(#_):not(#
 <style id="f2s-no-flicker">
 .f2s-tk,.f2s-tk *,#egAdminSheet,#egAdminSheet *{animation:none!important;transition:none!important}
 </style>
+<script id="f2s-guard-bridge">
+/* F2S APK: keeps the native guard informed (server token, 6h cap, break and pomodoro alerts). */
+(function () {
+  var cap = window.Capacitor;
+  if (!cap || !cap.isNativePlatform || !cap.isNativePlatform()) return;
+  var G = cap.registerPlugin('F2STimerGuard'), uid = null, last = '', at = 0, busy = false;
+  var URL_ = 'https://cqbxtjfwitbnwlnwxnrw.supabase.co', KEY = 'sb_publishable_-3anwrTbvZhUU8sgxM3SUQ_Y0ZjA1lC';
+  async function token() {
+    var sb = window.f2sSupabase; if (!sb || busy || !navigator.onLine) return;
+    busy = true;
+    try {
+      var s = (await sb.auth.getSession()).data.session, id = s ? s.user.id : '';
+      if (id === uid) return;
+      var old = localStorage.getItem('f2s_native_token'), t = '';
+      if (id) {
+        t = (old && localStorage.getItem('f2s_native_token_uid') === id) ? old : crypto.randomUUID();
+        if ((await sb.rpc('f2s_native_token_register', { p_token: t })).error) return;
+      }
+      if (old && old !== t) await sb.rpc('f2s_native_token_remove', { p_token: old });
+      await G.configure({ token: t, url: URL_, key: KEY });
+      localStorage.setItem('f2s_native_token', t); localStorage.setItem('f2s_native_token_uid', id); uid = id;
+    } catch (_) {} finally { busy = false; }
+  }
+  function sync() {
+    var st = window.__f2sMainTimerState && window.__f2sMainTimerState(); if (!st) return;
+    var o = { running: !!st.running, segment: st.segment || 0, pomoLeft: 0, remind: false };
+    try { var c = window.__f2sCardInfo(); if (c.pomodoro) o.pomoLeft = Math.max(0, c.pomoFocus - st.seconds); } catch (_) {}
+    try { o.remind = !!JSON.parse(localStorage.getItem('f2s_break_settings_v1') || '{}').remind; } catch (_) {}
+    /* re-send only when something changed (start time, mode or setting) */
+    var k = [o.running, o.remind, o.running ? Math.round((Date.now() / 1000 - o.segment) / 10) : 0, o.pomoLeft > 0 ? Math.round((Date.now() / 1000 + o.pomoLeft) / 10) : 0].join('|');
+    if (k !== last) { last = k; G.sync(o).catch(function () { last = ''; }); }
+  }
+  setInterval(sync, 2000);
+  setInterval(token, 15000); setTimeout(token, 2000);
+  document.addEventListener('visibilitychange', sync);
+})();
+</script>
+<script id="f2s-net-pill">
+(function(){var d;function u(){if(navigator.onLine){if(d)d.remove(),d=null;return}if(d||!document.body)return;d=document.createElement('div');d.setAttribute('role','status');d.textContent='Offline \u2022 changes will sync later';d.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);left:50%;transform:translateX(-50%);z-index:2147483646;pointer-events:none;background:#2b2410;color:#ffd98a;border:1px solid #7a6428;border-radius:99px;padding:4px 12px;font:600 11px sans-serif;white-space:nowrap';document.body.appendChild(d)}
+addEventListener('online',u);addEventListener('offline',u);addEventListener('load',u);u()})();
+</script>
+<style id="f2s-countdown-hanging-tab">
+@media(max-width:899px){
+html body #f2sStudySystemPage .f2ss-wrap{position:relative}
+html body #f2sStudySystemPage .f2ss-wrap>#f2sImportantDayTicker{position:absolute!important;top:-13px!important;right:40px!important;left:auto!important;width:112px!important;min-height:54px!important;height:auto!important;margin:0!important;padding:7px 4px 8px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:5px!important;border-top:0!important;border-radius:0 0 16px 16px!important;z-index:4!important}
+html body #f2sStudySystemPage .f2ss-wrap>#f2sImportantDayTicker .f2s-idt-icon,html body #f2sStudySystemPage .f2ss-wrap>#f2sImportantDayTicker .f2s-idt-edit,html body #f2sStudySystemPage .f2ss-wrap>#f2sImportantDayTicker .f2s-idt-copy small{display:none!important}
+html body #f2sStudySystemPage .f2ss-wrap>#f2sImportantDayTicker .f2s-idt-copy{flex:0 0 auto!important;width:100%!important;justify-content:center!important;text-align:center!important}
+html body #f2sStudySystemPage .f2ss-wrap>#f2sImportantDayTicker .f2s-idt-time{gap:2px!important}
+html body #f2sStudySystemPage .f2ss-wrap>#f2sImportantDayTicker .f2s-idt-time-unit{min-width:22px!important}
+}
+</style>
+<style id="f2s-habit-single-tab">
+html body #f2sChallengeShell .f2s-habit-row{gap:0!important;border:1px solid rgba(91,139,108,.24);border-radius:14px;background:#0b140f;overflow:hidden}
+html body #f2sChallengeShell .f2s-habit-row .f2s-habit-tk{border:0!important;border-radius:0!important;background:none!important;box-shadow:none}
+html body #f2sChallengeShell .f2s-habit-row .f2s-habit-tk+.f2s-habit-tk{border-left:1px solid rgba(130,180,150,.22)!important}
+</style>
+<style id="f2s-t5-calendar-pro-v1">
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-status-row{background:none!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:4px 0!important;margin:2px 0!important;font-size:9px!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-ch-monthbar{display:flex!important;align-items:center!important;gap:6px!important;background:none!important;border:0!important;border-top:1px solid #ffffff14!important;box-shadow:none!important;border-radius:0!important;padding:6px 0 0!important;margin:2px 0 4px!important;min-height:0!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-ch-monthbar strong{order:-1;margin-right:auto!important;font-size:14px!important;font-weight:700!important;color:#eef8f1!important;letter-spacing:-.01em}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-ch-monthbar button{width:28px!important;min-width:28px!important;height:26px!important;min-height:26px!important;padding:0!important;display:grid!important;place-items:center!important;background:#ffffff08!important;border:1px solid #ffffff14!important;border-radius:7px!important;box-shadow:none!important;font-size:16px!important;line-height:1!important;color:#cfe9da!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-ch-monthbar button:disabled{opacity:.3!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-ch-weekdays{margin:0!important;padding:5px 0!important;background:#ffffff08!important;border-radius:7px 7px 0 0!important;font-size:8.5px!important;font-weight:700!important;text-transform:uppercase;letter-spacing:.08em;color:#8fa398!important;gap:0!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-calendar-grid{gap:0!important;padding:0!important;background:none!important;grid-auto-rows:36px!important;border-left:1px solid #ffffff0f}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-calendar-grid .f2s-global-day{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:0!important;aspect-ratio:auto!important;height:36px!important;min-height:36px!important;padding:0 0 3px!important;border:0!important;border-right:1px solid #ffffff0f!important;border-bottom:1px solid #ffffff0f!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-calendar-grid>:not(button){border-right:1px solid #ffffff0f;border-bottom:1px solid #ffffff0f}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-day>span:not(.mark):not(.f2s-chain-dots){order:1;font-size:12.5px!important;font-weight:600!important;line-height:14px!important;font-variant-numeric:tabular-nums}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-day .mark{display:none!important;order:2;width:auto!important;height:9px!important;font-size:8px!important;line-height:9px!important;background:none!important;border:0!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-day:is(.global-checked,.f2s-only-done,.f2s-exam-date,.f2s-dayoff-day) .mark{display:block!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-calendar-grid .f2s-global-day.global-checked{background:#68b98b26!important;color:#b5efc9!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-calendar-grid .f2s-global-day.f2s-only-done:not(.global-checked){background:#68b98b10!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-calendar-grid .f2s-global-day.f2s-exam-date{background:#e05b5b22!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-calendar-grid .f2s-global-day.selected{box-shadow:inset 0 0 0 1.5px #78d9a5!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-legend{margin:7px 0 8px!important;gap:12px!important;justify-content:flex-start}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-legend span{background:none!important;border:0!important;padding:0!important}
+</style>
+<style id="f2s-calendar-flat-v1">
+/* Calendar tab: no cards, one calm background */
+#f2sChallengeShell #chTabContent:has(.f2s-global-calendar-card){background:linear-gradient(180deg,#101813 0,#0a0f0c 420px,#080c0a 100%);border-radius:20px;padding:4px 16px}
+#f2sChallengeShell #chTabContent .f2s-global-calendar-card,#f2sChallengeShell #chTabContent .f2s-calendar-independent-card,#f2sChallengeShell #chTabContent .f2s-ch-card:has(.f2s-ch-calendar){background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:20px 0!important;margin:0!important}
+#f2sChallengeShell #chTabContent .f2s-calendar-independent-card{border-top:1px solid rgba(220,233,223,.09)!important}
+#f2sChallengeShell #chTabContent .f2s-global-calendar-card::before,#f2sChallengeShell #chTabContent .f2s-global-calendar-card::after,#f2sChallengeShell #chTabContent .f2s-calendar-independent-card::before,#f2sChallengeShell #chTabContent .f2s-calendar-independent-card::after{display:none!important}
+#f2sChallengeShell #chTabContent .f2s-global-t5-confirmation,#f2sChallengeShell #chTabContent .f2s-global-chain-card{background:transparent!important;border-width:0 0 1px!important;border-style:solid!important;border-color:rgba(220,233,223,.09)!important;border-radius:0!important;box-shadow:none!important;padding-left:0!important;padding-right:0!important}
+#f2sChallengeShell #chTabContent .f2s-ch-calendar-legend span{background:none!important;border:0!important;padding:0!important}
+@media(max-width:600px){#f2sChallengeShell #chTabContent:has(.f2s-global-calendar-card){padding:2px 10px;border-radius:14px}}
+</style>
+<style id="f2s-tabs-flat-v1">
+/* Progress, Tasks, Rules, Journey: same flat style as Calendar */
+#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)){background:linear-gradient(180deg,#101813 0,#0a0f0c 420px,#080c0a 100%);border-radius:20px;padding:4px 16px}
+#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-ch-card,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-cycle-banner,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-cycle-card,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-card,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-section,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-history-group,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-rules-panel{background:transparent!important;border:0!important;border-bottom:1px solid rgba(220,233,223,.09)!important;border-radius:0!important;box-shadow:none!important;padding:20px 0!important;margin:0!important}
+#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-task-card,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-task-core-grid>article,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-task-prayer,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-rule-item,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-rule-callout,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-rule-flow{background:transparent!important;border-width:0 0 1px!important;border-style:solid!important;border-color:rgba(220,233,223,.09)!important;border-radius:0!important;box-shadow:none!important;padding-left:0!important;padding-right:0!important}
+#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-ch-card::before,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-ch-card::after,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-cycle-banner::before,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-cycle-banner::after,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-cycle-card::before,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-cycle-card::after,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-card::before,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-card::after,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-section::before,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-section::after,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-history-group::before,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-history-group::after,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-rules-panel::before,#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)) .f2s-journey-rules-panel::after{display:none!important}
+@media(max-width:600px){#f2sChallengeShell #chTabContent:has(.f2s-task-library,.f2s-rules-wrap,[class*="f2s-journey-"]):not(:has(.f2s-challenge-progress-card)){padding:2px 10px;border-radius:14px}}
+</style>
+<style id="f2s-progress-flat-v1">
+/* Progress tab (data-tab="leaderboard"): flat style */
+#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section){background:linear-gradient(180deg,#101813 0,#0a0f0c 420px,#080c0a 100%);border-radius:20px;padding:4px 16px}
+#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-ch-card,#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-an-hero{background:transparent!important;border:0!important;border-bottom:1px solid rgba(220,233,223,.09)!important;border-radius:0!important;box-shadow:none!important;padding:20px 0!important;margin:0!important}
+#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-an-hero-grid>*,#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-an-period-grid>*,#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-an-records>*,#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-an-medals>*,#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-an-medal-stats>*,#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-an-cycle,#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-an-efficiency,#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-an-current,#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-overall-challenge-row{background:transparent!important;border-width:0 0 1px!important;border-style:solid!important;border-color:rgba(220,233,223,.09)!important;border-radius:0!important;box-shadow:none!important;padding-left:0!important;padding-right:0!important}
+#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-ch-card::before,#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-ch-card::after,#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-an-hero::before,#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section) .f2s-an-hero::after{display:none!important}
+@media(max-width:600px){#f2sChallengeShell #chTabContent:has(.f2s-an-wrap,.f2s-active-progress-card,.f2s-analytics-section){padding:2px 10px;border-radius:14px}}
+</style>
+<style id="f2s-desktop-pro-pass">
+@media (min-width:1000px){
+/* shell */
+#f2sGlobalNav{border-right:1px solid rgba(160,200,178,.10)!important}
+#f2sGlobalNav button{transition:background .15s,color .15s}
+#f2sGlobalNav button:not(.active):hover{background:rgba(160,200,178,.07)!important}
+#f2sGlobalNav button.active{box-shadow:inset 3px 0 0 #6fe0ae!important}
+#f2sGlobalNav button:focus-visible,html body #f2sStudySystemPage#f2sStudySystemPage button:focus-visible,#f2sFeedExclusivePage button:focus-visible{outline:2px solid #6fe0ae!important;outline-offset:2px}
+/* study: wider, aligned, readable */
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-wrap{max-width:1180px!important;column-gap:32px!important;grid-template-columns:minmax(420px,480px) minmax(0,1fr)!important}
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-head,html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-hero,html body #f2sStudySystemPage#f2sStudySystemPage .f2s-important-day-ticker{width:100%!important;max-width:none!important}
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-tabs{margin-top:0!important;padding:4px!important;gap:4px;background:#0d1310!important;border:1px solid rgba(160,200,178,.12)!important;border-radius:14px!important}
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-tab{border-radius:10px!important;font-size:13px!important;min-height:36px}
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-tab.active{background:rgba(111,224,174,.13)!important}
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-tab.active::after{display:none!important}
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-tab-panel.active{margin-top:14px}
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-empty{min-height:220px;display:flex!important;align-items:center;justify-content:center;text-align:center;padding:32px!important;font-size:14px!important;border:1px dashed rgba(160,200,178,.22)!important;border-radius:18px!important;background:#0a0f0c!important}
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-note{font-size:12px!important;line-height:1.6!important;max-width:56ch;margin:14px auto!important}
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-kicker{font-size:11px!important;letter-spacing:.08em!important}
+html body #f2sStudySystemPage#f2sStudySystemPage .f2s-idt-copy,html body #f2sStudySystemPage#f2sStudySystemPage .f2s-idt-copy *{font-size:12px!important}
+/* add-task button: visible, inside the content column */
+.f2ss-floating-fab{width:52px!important;height:52px!important;right:max(32px,calc((100vw - 232px - 1180px)/2))!important;bottom:32px!important}
+/* feed: one aligned column, comfortable text */
+#f2sFeedExclusivePage .f2s-feed-shell{max-width:760px!important}
+#f2sFeedExclusivePage .f2s-feed-shell>section.f2s-feed-compose.f2s-feed-compose{max-width:none!important;width:calc(100% + 24px)!important;margin-left:-12px!important;margin-right:-12px!important;padding-left:0!important;padding-right:0!important}
+#f2sFeedExclusivePage .f2s-feed-post{padding:22px 24px!important;border-radius:16px!important;margin-bottom:16px}
+#f2sFeedExclusivePage .f2s-feed-content,#f2sFeedExclusivePage .f2s-feed-answer-text{font-size:14.5px!important;line-height:1.7!important;max-width:68ch}
+#f2sFeedExclusivePage .f2s-feed-time,#f2sFeedExclusivePage .f2s-feed-source{font-size:12px!important}
+}
+</style>
+<style id="f2s-desktop-pro-pass-2">
+@media (min-width:1000px){
+/* home: cover column on the right */
+/* challenge */
+html body #f2sChallengeShell .f2s-ch-wrap{padding-top:12px!important;margin-top:0!important}
+html body #f2sChallengeShell .f2s-ch-tabrow{margin:0 0 12px!important;align-items:stretch}
+html body #f2sChallengeShell .f2s-ch-tabrow button{min-height:44px!important;margin:0!important}
+/* study: smaller timer card */
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-wrap{grid-template-columns:400px minmax(0,1fr)!important}
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-hero{padding:12px 14px!important}
+html body #f2sStudySystemPage#f2sStudySystemPage #f2ssTimer{font-size:48px!important;line-height:1.1!important}
+/* battle: same proportions as mobile */
+html body #f2sEducationGroups .vsbox{max-width:600px!important;margin-left:auto!important;margin-right:auto!important}
+/* popups: centred desktop dialogs */
+html body #f2sEducationGroups .eg-adm,html body #egAdminSheet#egAdminSheet{align-items:center!important;justify-content:center!important;padding:24px}
+html body #egAdminSheet#egAdminSheet .eg-adm-in{width:min(820px,100%)!important;max-width:820px!important;max-height:86vh!important;border-radius:18px!important;border-bottom:1px solid rgba(141,192,157,.16)!important}
+html body #egAdminSheet#egAdminSheet .eg-adm-body{display:block!important;columns:2;column-gap:20px;padding:4px 18px 12px!important}
+html body #egAdminSheet#egAdminSheet .eg-grp{break-inside:avoid;margin-bottom:10px}
+html body #egAdminSheet#egAdminSheet .eg-adm-sec{break-after:avoid}
+html body #f2sEducationGroups .eg-modalback{align-items:center!important;padding:24px}
+html body #f2sEducationGroups .eg-modal,html body [class*="-dialog"][role="dialog"]{border-radius:18px!important;max-height:86vh;overflow:auto}
+html body .f2s-dialog-backdrop,html body .f2s-study-modal,html body .f2s-idt-modal,html body .f2s-habit-modal{align-items:center!important;justify-content:center!important}
+}
+@media (min-width:1000px){
+/* calendar: header + month on the left, check-in and conditions on the right */
+html body #f2sChallengeShell .f2s-global-calendar-card{display:flow-root!important}
+html body #f2sChallengeShell .f2s-global-calendar-card>*{margin-left:calc(62% + 24px)!important;min-width:0}
+html body #f2sChallengeShell .f2s-global-calendar-card>:is(.f2s-global-calendar-head,.f2s-global-status-row,.f2s-ch-monthbar,.f2s-ch-weekdays,.f2s-global-calendar-grid,.f2s-global-legend){float:left;clear:left;width:62%!important;margin-left:0!important;box-sizing:border-box}
+/* group room: main sidebar stays, group menu on the right */
+html body.f2s-education-groups-open:has(#egRoomView:not([hidden])) #f2sGlobalNav#f2sGlobalNav#f2sGlobalNav{display:flex!important;z-index:100060!important;top:64px!important}
+html body.f2s-education-groups-open:has(#egRoomView:not([hidden])) :is(#dkTopBrand#dkTopBrand#dkTopBrand,#dkTopActions#dkTopActions#dkTopActions){display:flex!important;z-index:100060!important}
+html body.f2s-education-room-open #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups{top:64px!important;left:var(--sb,232px)!important;box-sizing:border-box!important}
+/* countdown set: drop the label, keep the exam name on one line */
+html body #f2sStudySystemPage#f2sStudySystemPage .f2s-important-day-ticker:not(:has(.f2s-idt-add-date)) .f2s-idt-copy>:not(#f2sImportantDayName){display:none!important}
+html body #f2sStudySystemPage#f2sStudySystemPage .f2s-important-day-ticker #f2sImportantDayName{white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%!important}
+}
+</style>
+<script id="f2s-desktop-group-nav">
+document.addEventListener('click',e=>{
+  if(innerWidth<1000||!e.target.closest('#f2sEducationGroups .eg-roomnav button'))return;
+  document.querySelectorAll('.egpg .egpg-back').forEach(b=>b.click());
+},true);
+</script>
+<style id="f2s-desktop-group-pages">
+@media (min-width:1000px){
+/* Tasks / Attendance / Rankings pages fill the space between both sidebars */
+html body>.f2s-tk.f2s-tk{position:fixed!important;top:64px!important;left:var(--sb,232px)!important;right:0!important;bottom:0!important;width:auto!important;height:auto!important;max-width:none!important;overflow-y:auto!important;background:#070a08!important;z-index:100055!important;padding:0 24px 24px!important;box-sizing:border-box!important}
+html body>.f2s-tk.f2s-tk>*{width:100%!important;max-width:760px!important;margin-left:auto!important;margin-right:auto!important;box-sizing:border-box!important;flex-shrink:0}
+/* chat message box stays inside the chat column */
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egPaneChat .eg-yptcomposer.eg-yptcomposer{left:calc(var(--sb,232px) + 24px)!important;right:24px!important;bottom:16px!important;width:auto!important;max-width:760px!important;margin:0 auto!important;box-sizing:border-box!important}
+}
+</style>
+<style id="f2s-desktop-top-tabs">
+@media (min-width:1000px){
+/* slim tab bars at the top: Feed, Board, Challenge */
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter,
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels),
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage .f2s-t5-subnav,
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav{padding:4px!important;gap:4px!important;min-height:0!important;border-radius:12px!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter button,
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels) button,
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage .f2s-t5-subnav button,
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav button{height:32px!important;min-height:32px!important;padding:0 12px!important;font-size:12px!important;border-radius:9px!important}
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage .f2s-t5-subnav{margin-top:6px!important}
+/* group room menu: one slim bar under the header */
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav{position:fixed!important;top:64px!important;left:var(--sb,232px)!important;right:0!important;bottom:auto!important;width:auto!important;max-width:none!important;height:48px!important;margin:0!important;padding:6px 16px!important;box-sizing:border-box!important;transform:none!important;display:flex!important;flex-direction:row!important;justify-content:center!important;gap:6px!important;border:0!important;border-bottom:1px solid rgba(160,200,178,.12)!important;border-radius:0!important;background:#0a0f0c!important;box-shadow:none!important;z-index:100058!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav button{flex:0 0 auto!important;width:auto!important;height:34px!important;min-height:34px!important;display:flex!important;flex-direction:row!important;align-items:center!important;gap:7px!important;padding:0 14px!important;border-radius:9px!important;font-size:12px!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav button i{font-size:15px!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView#egRoomView{padding:52px 0 24px!important;margin-left:0!important}
+/* keep the page behind from showing through the group room header */
+html body.f2s-education-groups-open #root{visibility:hidden}
+/* Tasks, Attendance, Rankings open below that bar */
+html body>.f2s-tk.f2s-tk,html body .egpg.egpg{top:112px!important}
+}
+</style>
+<style id="f2s-desktop-left-subnav">
+@media (min-width:1000px){
+html:root,html body{--sb:0px!important}
+/* main menu inside the header */
+html body #f2sGlobalNav#f2sGlobalNav#f2sGlobalNav{position:fixed!important;top:0!important;left:200px!important;right:250px!important;bottom:auto!important;width:auto!important;height:64px!important;display:flex!important;flex-direction:row!important;justify-content:center!important;align-items:center!important;gap:2px!important;padding:0!important;margin:0!important;background:transparent!important;border:0!important;box-shadow:none!important;z-index:100060!important}
+html body #f2sGlobalNav#f2sGlobalNav#f2sGlobalNav button{flex:0 1 82px!important;width:auto!important;min-width:0!important;height:52px!important;min-height:0!important;display:flex!important;flex-direction:column!important;justify-content:center!important;align-items:center!important;gap:4px!important;padding:0!important;margin:0!important;border-radius:10px!important;font-size:11px!important;box-shadow:none!important}
+html body #f2sGlobalNav#f2sGlobalNav#f2sGlobalNav button.active{box-shadow:inset 0 -2px 0 #6fe0ae!important}
+/* sub menus: left sidebar with icons */
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels),html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav{position:fixed!important;top:64px!important;left:0!important;right:auto!important;bottom:0!important;width:200px!important;max-width:none!important;height:auto!important;display:flex!important;flex-direction:column!important;flex-wrap:nowrap!important;justify-content:flex-start!important;align-items:stretch!important;gap:4px!important;margin:0!important;padding:14px 10px!important;box-sizing:border-box!important;overflow-y:auto!important;transform:none!important;background:#0a0f0c!important;border:0!important;border-right:1px solid rgba(160,200,178,.12)!important;border-radius:0!important;box-shadow:none!important;z-index:100058!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter button,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav button,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels) button,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav button{flex:0 0 auto!important;width:100%!important;height:42px!important;min-height:42px!important;display:flex!important;flex-direction:row!important;justify-content:flex-start!important;align-items:center!important;gap:11px!important;padding:0 12px!important;margin:0!important;text-align:left!important;font-size:13px!important;border-radius:10px!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter button::before,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav button::before{content:"";flex:0 0 18px;width:18px;height:18px;background:currentColor;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat}
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels) button small{display:none!important}
+/* Board: Weekly / Daily sit under T5 */
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels) button:first-child.active{margin-bottom:80px!important}
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage .f2s-t5-subnav{position:fixed!important;top:124px!important;left:24px!important;width:166px!important;display:flex!important;flex-direction:column!important;gap:2px!important;margin:0!important;padding:0 0 0 8px!important;background:transparent!important;border:0!important;border-left:1px solid rgba(160,200,178,.25)!important;border-radius:0!important;z-index:100059!important}
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage .f2s-t5-subnav button{height:34px!important;min-height:34px!important;width:100%!important;justify-content:flex-start!important;padding:0 10px!important;font-size:12px!important}
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage .f2s-t5-subnav button small{display:none!important}
+/* room for the left sidebar */
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage,html body #f2sBoardExclusivePage#f2sBoardExclusivePage,html body #f2sChallengeShell#f2sChallengeShell{padding-left:200px!important;box-sizing:border-box!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups:has(#egRoomView:not([hidden])){left:0!important;padding-left:200px!important;box-sizing:border-box!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView#egRoomView{padding-top:0!important}
+html body>.f2s-tk.f2s-tk,html body .egpg.egpg{top:64px!important;left:200px!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egPaneChat .eg-yptcomposer.eg-yptcomposer{left:224px!important}
+/* keep the left sidebar fixed to the screen */
+html body :is(#f2sFeedExclusivePage,#f2sBoardExclusivePage,#f2sChallengeShell,#f2sEducationGroups),
+html body :is(#f2sFeedExclusivePage,#f2sBoardExclusivePage,#f2sChallengeShell,#f2sEducationGroups) :is(.f2s-feed-shell,.f2s-board-page,.f2s-ch-wrap,.eg-wrap,#chTabContent,#egRoomView,:has(>.f2s-feed-filter),:has(>.f2s-ch-primary-nav),:has(>.f2s-t5-subnav),:has(>.f2s-board-horizontal-panels),.f2s-board-horizontal-panels,.f2s-board-panel){transform:none!important;filter:none!important;contain:none!important;will-change:auto!important;perspective:none!important;animation:none!important}
+/* challenge chain across both calendar columns */
+html body #f2sChallengeShell#f2sChallengeShell .f2s-global-calendar-card .f2s-global-challenges{clear:both!important;float:none!important;width:100%!important;max-width:none!important;margin-left:0!important;padding-top:16px!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter [data-feed-filter="all"]::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M3%2011l9-8%209%208M5%2010v10h14V10%27/%3E%3C/svg%3E")!important;mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M3%2011l9-8%209%208M5%2010v10h14V10%27/%3E%3C/svg%3E")!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter [data-feed-filter="voice"]::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%203a3%203%200%200%200-3%203v5a3%203%200%200%200%206%200V6a3%203%200%200%200-3-3zM6%2011a6%206%200%200%200%2012%200M12%2017v4%27/%3E%3C/svg%3E")!important;mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%203a3%203%200%200%200-3%203v5a3%203%200%200%200%206%200V6a3%203%200%200%200-3-3zM6%2011a6%206%200%200%200%2012%200M12%2017v4%27/%3E%3C/svg%3E")!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter [data-feed-filter="question"]::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M9%209a3%203%200%201%201%204%203c-1%20.5-1%201-1%202M12%2018h.01M12%202a10%2010%200%201%200%200%2020%2010%2010%200%200%200%200-20z%27/%3E%3C/svg%3E")!important;mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M9%209a3%203%200%201%201%204%203c-1%20.5-1%201-1%202M12%2018h.01M12%202a10%2010%200%201%200%200%2020%2010%2010%200%200%200%200-20z%27/%3E%3C/svg%3E")!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter [data-feed-filter="telitask"]::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M9%2011l3%203%208-8M20%2012v7H4V5h11%27/%3E%3C/svg%3E")!important;mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M9%2011l3%203%208-8M20%2012v7H4V5h11%27/%3E%3C/svg%3E")!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter button:not([data-feed-filter="all"]):not([data-feed-filter="voice"]):not([data-feed-filter="question"]):not([data-feed-filter="telitask"])::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M6%208a6%206%200%200%201%2012%200c0%207%203%209%203%209H3s3-2%203-9M10%2021h4%27/%3E%3C/svg%3E")!important;mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M6%208a6%206%200%200%201%2012%200c0%207%203%209%203%209H3s3-2%203-9M10%2021h4%27/%3E%3C/svg%3E")!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav [data-tab="dashboard"]::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M8%2021h8M12%2017v4M7%204h10v5a5%205%200%200%201-10%200z%27/%3E%3C/svg%3E")!important;mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M8%2021h8M12%2017v4M7%204h10v5a5%205%200%200%201-10%200z%27/%3E%3C/svg%3E")!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav [data-tab="calendar"]::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M4%206h16v15H4zM4%2010h16M8%203v5M16%203v5%27/%3E%3C/svg%3E")!important;mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M4%206h16v15H4zM4%2010h16M8%203v5M16%203v5%27/%3E%3C/svg%3E")!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav [data-tab="leaderboard"]::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M5%2020v-8M12%2020V4M19%2020v-5%27/%3E%3C/svg%3E")!important;mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M5%2020v-8M12%2020V4M19%2020v-5%27/%3E%3C/svg%3E")!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav [data-tab="tasks"]::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M9%2011l3%203%208-8M20%2012v7H4V5h11%27/%3E%3C/svg%3E")!important;mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M9%2011l3%203%208-8M20%2012v7H4V5h11%27/%3E%3C/svg%3E")!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav [data-tab="rules"]::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M5%204h14v17H5zM9%209h6M9%2013h6M9%2017h3%27/%3E%3C/svg%3E")!important;mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M5%204h14v17H5zM9%209h6M9%2013h6M9%2017h3%27/%3E%3C/svg%3E")!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav [data-tab="history"]::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%207v5l3%202M3%2012a9%209%200%201%200%203-7M3%203v5h5%27/%3E%3C/svg%3E")!important;mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%207v5l3%202M3%2012a9%209%200%201%200%203-7M3%203v5h5%27/%3E%3C/svg%3E")!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav [data-tab="admin"]::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%203l8%203v6c0%205-4%208-8%209-4-1-8-4-8-9V6z%27/%3E%3C/svg%3E")!important;mask-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%203l8%203v6c0%205-4%208-8%209-4-1-8-4-8-9V6z%27/%3E%3C/svg%3E")!important}
+}
+</style>
+<style id="f2s-desktop-one-sidebar">
+@media (min-width:1000px){
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels),html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav{width:200px!important;padding:16px 10px!important;gap:4px!important;background:#090e0c!important;border:0!important;border-right:1px solid rgba(255,255,255,.08)!important;border-radius:0!important;box-shadow:none!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter button,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav button,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels) button,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav button{height:44px!important;min-height:44px!important;padding:0 14px!important;gap:12px!important;border:0!important;border-radius:10px!important;background:transparent!important;color:#93a39a!important;font:600 13.5px/1 Inter,system-ui,sans-serif!important;letter-spacing:0!important;text-transform:none!important;box-shadow:none!important;transform:none!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter button:hover,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav button:hover,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels) button:hover,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav button:hover{background:rgba(255,255,255,.045)!important;color:#e6efe9!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter button.active,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav button.active,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels) button.active,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav button.active,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav button.on{background:linear-gradient(90deg,rgba(94,230,168,.14),rgba(94,230,168,.05))!important;color:#eef7f1!important;box-shadow:inset 3px 0 0 #e2bd78!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav button i{width:18px!important;font-size:16px!important;text-align:center}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav button svg{width:18px!important;height:18px!important}
+.f2s-inv{align-items:center!important}
+.f2s-inv>div.f2s-iv{border-radius:22px!important;border:1px solid #9fe3c42e!important}
+}
+</style>
+<style id="f2s-desktop-room-compact">
+@media (min-width:1000px){
+/* group name = same size as other headings */
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView :is(.eg-roomtitle,.eg-yptchat-title,.f2s-tabtop h3):not(#_){font:700 15px/1.3 Inter,system-ui,sans-serif!important;letter-spacing:0!important}
+/* compact room */
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-roomtop{min-height:44px!important;padding:4px 0!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-roomnoticeboard{margin:8px 0!important;padding:8px 14px!important;min-height:0!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-roomhero{margin:0!important;padding:0!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-roomstats{margin:0!important;padding:0!important;gap:8px}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-roomstats>span{padding:5px 12px!important;font-size:12px!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-daybar{margin:4px 0!important;padding:0!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView #f2sVs{margin:6px 0!important;gap:10px!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView #f2sVs .match{padding:0 14px 10px!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView #f2sVs .mh{margin:0 0 6px!important;padding:7px 0!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView #f2sVs .side{min-height:0!important;margin:4px 0!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView #f2sVs .side .eg-person{padding:4px!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView #f2sVs .side .eg-avatar,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-livegrid .eg-avatar{width:52px!important;height:52px!important;margin-bottom:3px!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView #f2sVs .team>div:nth-of-type(3){margin:3px auto!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-livegrid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))!important;gap:8px!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-livegrid .eg-person,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView #f2sVs .free .eg-person{padding:8px 6px!important}
+}
+/* profile has no sidebar: full width */
+@media (min-width:1000px){
+html body #f2sChallengeShell#f2sChallengeShell#f2sChallengeShell:has(.f2s-profile-premium){padding-left:32px!important;padding-right:32px!important}
+html body #f2sChallengeShell#f2sChallengeShell#f2sChallengeShell .f2s-ch-wrap.f2s-profile-premium{width:100%!important;max-width:none!important}
+html body #f2sChallengeShell#f2sChallengeShell#f2sChallengeShell .f2s-ch-wrap.f2s-profile-premium>*{grid-column:1/-1!important;width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important;box-sizing:border-box!important}
+}
+</style>
+<style id="f2s-desktop-v6">
+@media (min-width:1000px){
+html:root{--f2s-sw:240px}
+
+/* ---- Home: full-height sidebar under the header; header card + ticker sit in the main area ---- */
+html body #root:has(.desktop-sidebar){padding-left:var(--f2s-sw)!important;box-sizing:border-box!important}
+html body #root :is(.site-shell,.desktop-layout):has(.desktop-sidebar){transform:none!important;filter:none!important;contain:none!important;will-change:auto!important;animation:none!important;perspective:none!important}
+html body #root .desktop-layout.desktop-layout{display:grid!important;grid-template-columns:minmax(0,1fr)!important}
+html body #root aside.desktop-sidebar.desktop-sidebar{position:fixed!important;top:64px!important;left:0!important;bottom:0!important;width:var(--f2s-sw)!important;height:calc(100vh - 64px)!important;max-height:none!important;align-self:stretch!important;margin:0!important;box-sizing:border-box!important;border:0!important;border-right:1px solid rgba(217,167,85,.16)!important;border-radius:0!important;box-shadow:none!important;overflow-y:auto!important;z-index:100055!important}
+html body #root aside.desktop-sidebar .desktop-cover{border-radius:0!important}
+
+/* ---- every other sidebar: same width, neutral + mint (no gold) ---- */
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter.f2s-feed-filter,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav.f2s-ch-primary-nav,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels):not(#_),html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav.eg-roomnav{width:var(--f2s-sw)!important;padding:18px 12px!important;gap:2px!important;background:#0a0d0c!important;border-right:1px solid rgba(255,255,255,.07)!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter.f2s-feed-filter button,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav.f2s-ch-primary-nav button,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels):not(#_) button,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav.eg-roomnav button{height:44px!important;min-height:44px!important;border-radius:8px!important;color:#98a39e!important;font:500 13.5px/1 Inter,system-ui,sans-serif!important;box-shadow:none!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter.f2s-feed-filter button:hover,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav.f2s-ch-primary-nav button:hover,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels):not(#_) button:hover,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav.eg-roomnav button:hover{background:rgba(255,255,255,.04)!important;color:#e8edea!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter.f2s-feed-filter button.active,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav.f2s-ch-primary-nav button.active,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels):not(#_) button.active,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav.eg-roomnav button.active,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav.eg-roomnav button.on{background:rgba(255,255,255,.07)!important;color:#f3f6f4!important;font-weight:600!important;box-shadow:inset 3px 0 0 #5ee6a8!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav.eg-roomnav button.on i,html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter.f2s-feed-filter button.active::before,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav.f2s-ch-primary-nav button.active::before{color:#5ee6a8!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage#f2sFeedExclusivePage,html body #f2sBoardExclusivePage#f2sBoardExclusivePage#f2sBoardExclusivePage,html body #f2sChallengeShell#f2sChallengeShell#f2sChallengeShell:not(:has(.f2s-profile-premium)){padding-left:calc(var(--f2s-sw) + 32px)!important}
+html body.f2s-education-room-open #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups:has(#egRoomView:not([hidden])){padding-left:calc(var(--f2s-sw) + 32px)!important}
+html body>.f2s-tk.f2s-tk.f2s-tk,html body .egpg.egpg.egpg{left:var(--f2s-sw)!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egPaneChat .eg-yptcomposer.eg-yptcomposer.eg-yptcomposer{left:calc(var(--f2s-sw) + 24px)!important}
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage#f2sBoardExclusivePage .f2s-t5-subnav{width:calc(var(--f2s-sw) - 34px)!important}
+
+/* ---- desktop dialogs ---- */
+html body #f2sStudySystemPage#f2sStudySystemPage:has(:is(.f2ss-goal-modal,.f2ss-pomo-modal).open){z-index:2147483000!important}
+html body :is(#f2ssGoalModal,#f2ssGoalPop,#f2ssAvModal,#f2ssBreakModal,#f2ssPomoModal){align-items:center!important;justify-content:center!important;padding:32px!important;background:rgba(2,5,4,.72)!important;backdrop-filter:blur(8px)!important;z-index:2147483600!important}
+html body :is(#f2ssGoalModal,#f2ssGoalPop,#f2ssAvModal,#f2ssBreakModal,#f2ssPomoModal)>div{width:min(600px,100%)!important;max-width:600px!important;height:auto!important;max-height:calc(100vh - 64px)!important;margin:0!important;display:flex!important;flex-direction:column!important;overflow:hidden!important;background:#0d1310!important;border:1px solid rgba(255,255,255,.09)!important;border-radius:16px!important;box-shadow:0 30px 80px rgba(0,0,0,.6)!important}
+html body #f2ssGoalModal#f2ssGoalModal>div{width:min(780px,100%)!important;max-width:780px!important}
+html body :is(#f2ssGoalModal,#f2ssGoalPop,#f2ssAvModal,#f2ssBreakModal,#f2ssPomoModal) .f2ss-goal-dialog-head{flex:0 0 auto;padding:18px 22px!important;border-bottom:1px solid rgba(255,255,255,.07)!important}
+html body :is(#f2ssGoalModal,#f2ssGoalPop,#f2ssAvModal,#f2ssBreakModal,#f2ssPomoModal) .f2ss-gd-body{flex:1 1 auto;min-height:0;max-height:none!important;overflow-y:auto!important;padding:18px 22px 22px!important}
+html body #f2ssGoalModal#f2ssGoalModal .f2ss-set-list{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px!important;background:none!important;border:0!important;box-shadow:none!important;padding:0!important;overflow:visible!important}
+html body #f2ssGoalModal#f2ssGoalModal .f2ss-set-list>.f2ss-set-row{margin:0!important;min-height:68px!important;padding:12px 14px!important;border:1px solid rgba(255,255,255,.07)!important;border-radius:12px!important;background:#111814!important;cursor:pointer}
+html body #f2ssGoalModal#f2ssGoalModal .f2ss-set-list>.f2ss-set-row:hover{border-color:rgba(94,230,168,.35)!important;background:#141d18!important}
+html body #f2ssGoalModal .f2ss-set-txt small{white-space:normal!important}
+/* other dialogs: same frame */
+html body :is(.f2s-dialog-card,.f2ss-dialog-card,.egsheet,.f2s-pf,.f2s-flag-sheet,.eg-chatset-sheet){border-radius:16px!important;border:1px solid rgba(255,255,255,.09)!important;box-shadow:0 30px 80px rgba(0,0,0,.6)!important}
+html body :is(.egjr-overlay,.eg-msgmenu-overlay,.eg-chatset-overlay,#f2ssTimelineActionLayer,#f2ssTimelineFormLayer){align-items:center!important;justify-content:center!important;padding:32px!important}
+}
+</style>
+<style id="f2s-instant-nav-css">
+html,button,a,[role="button"],[role="tab"],[data-study-tab]{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#f2sGlobalNav button:active,[data-study-tab]:active,[data-board-view]:active,[data-t5-view]:active{opacity:.6}
+</style>
+<script id="f2s-instant-nav">
+(function(){
+ var SEL='#f2sGlobalNav button[data-dest],[data-study-tab],[data-board-tab],[data-board-view],[data-t5-view],[data-tab]';
+ function skip(){
+  if(!document.getAnimations)return;
+  document.getAnimations().forEach(function(a){
+   try{var t=a.effect&&a.effect.getComputedTiming();if(t&&isFinite(t.endTime)&&t.endTime<1500)a.finish()}catch(_){}
+  });
+ }
+ window.addEventListener('click',function(e){
+  if(!e.target||!e.target.closest||!e.target.closest(SEL))return;
+  queueMicrotask(function(){requestAnimationFrame(skip)});
+  setTimeout(skip,60);
+ },true);
+})();
+</script>
 </body>
 
 <style id="f2ss-time-picker-overflow-fix-v4">
@@ -42572,3 +42963,242 @@ html body #f2ssTasks#f2ssTasks input[data-task][type=checkbox]{position:absolute
 .f2s-tk button,.f2s-tk input{font-size:14px!important}
 }
 </style>
+
+<style id="f2s-desktop-vs-room-pro">
+@media(min-width:861px){
+/* room shell */
+#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView#egRoomView{max-width:1120px!important;margin:0 auto!important;padding:0 24px 112px!important}
+#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-roomtop{padding:12px 0!important}
+#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-roomtitle{font-size:22px!important;letter-spacing:-.3px}
+#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-roomnoticeboard{margin:12px 0!important;padding:12px 16px!important;border:1px solid #ffffff12!important;border-radius:12px!important;background:#0e1311!important}
+#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-livegrid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))!important;gap:12px!important}
+#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-person{padding:16px 8px!important;border:1px solid #ffffff12!important;border-radius:14px!important;background:#0e1311!important}
+#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-person.me{border-color:#5ee6a877!important}
+#f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView .eg-avatar{width:64px!important;height:64px!important}
+#f2sEducationGroups #egRoomView .eg-roomnav{width:520px}
+
+/* VS battle arena */
+html body #f2sVs#f2sVs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:16px;margin:16px 0;align-items:stretch}
+html body #f2sVs#f2sVs .match.match{grid-template-columns:minmax(0,1fr) 56px minmax(0,1fr);margin:0;padding:0 18px 18px;border:1px solid #ffffff14!important;border-radius:16px!important;background:#0e1311!important}
+html body #f2sVs#f2sVs .mh.mh{display:flex;justify-content:space-between;margin:0 0 14px;padding:12px 0;font-size:12px}
+html body #f2sVs#f2sVs .mh b{display:inline}
+html body #f2sVs#f2sVs .team>div:first-child{display:block;min-height:22px;font-size:14px}
+html body #f2sVs#f2sVs .side.side{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:8px;min-height:130px;margin:8px 0}
+html body #f2sVs#f2sVs .side .slot.slot{flex:1 1 0;width:auto!important;min-width:0;max-width:112px;margin:0!important;display:flex;flex-direction:column;align-items:center}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView #f2sVs .eg-person.eg-person{zoom:1;width:100%;padding:8px 4px!important;border:0!important;background:none!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView #f2sVs .side .eg-avatar{width:64px!important;height:64px!important;max-width:64px;margin:0 auto 6px!important}
+html body #f2sVs#f2sVs .vs.vs{width:44px;height:44px;font-size:13px;border:1px solid #e8c27a55!important;background:#17140d!important;color:#e8c27a}
+html body #f2sVs#f2sVs .team>div:nth-of-type(3){margin:6px auto;font-size:13px}
+html body #f2sVs#f2sVs progress{width:100%;height:8px;margin-top:auto}
+html body #f2sVs#f2sVs .x{width:20px;height:20px;font-size:12px}
+html body #f2sVs#f2sVs button.add{width:52px;height:52px;margin:16px 0 0;cursor:pointer}
+html body #f2sVs#f2sVs .tw{display:inline}
+html body #f2sVs#f2sVs .free{grid-column:1/-1;gap:10px;justify-content:flex-start}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView #f2sVs .free .eg-person{width:120px}
+#f2sVs .free:empty{display:none}
+
+/* attendance + rankings */
+html body .f2s-vsp .f2s-vsbox{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start;max-width:960px;margin:16px auto}
+html body .f2s-vsbox>div{margin:0}
+html body .f2s-vsbox>div.vkpi,html body .f2s-vsbox>div.vpodium,html body .f2s-vsbox>div.vwin,html body .f2s-vsbox>div.vempty{grid-column:1/-1}
+html body .f2s-vsbox>div.vcard{padding:14px 16px;border:1px solid #ffffff14;border-radius:14px;background:#0e1311}
+html body .f2s-vsbox>div.vcard.mine{border-color:#d9a75577;background:#15150e}
+html body .f2s-vsbox .vkpi>div{padding:16px;border:1px solid #ffffff14;border-radius:14px;background:#0e1311}
+html body .f2s-vsbox .vkpi b{font-size:24px}
+html body .f2s-vsbox .vkpi small,html body .f2s-vsbox .vrow small{font-size:11px}
+html body .f2s-vsbox>div.vpodium{width:100%;max-width:600px;justify-self:center}
+html body .f2s-vsbox .vhead{font-size:14px}
+html body .f2s-vsbox .vmem{font-size:13px}
+
+/* settings dialog: centred instead of bottom sheet */
+#f2sVsPanel{align-items:center;padding:24px;box-sizing:border-box}
+#f2sVsPanel .in{max-width:560px;max-height:100%;padding:24px;border:1px solid #ffffff1c;border-radius:18px;box-shadow:0 24px 70px #000b}
+#f2sVsPanel button{cursor:pointer}
+}
+</style>
+
+<style id="f2s-desktop-pro-fixes">
+@media(min-width:861px){
+/* room: VS on = no duplicate member grid; unassigned members as cards */
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView#egRoomView.f2s-vs-on #egPeople#egPeople{display:none!important}
+html body #f2sVs#f2sVs .free{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egRoomView#egRoomView #f2sVs .free .eg-person{width:auto;padding:14px 8px!important;border:1px solid #ffffff14!important;border-radius:14px!important;background:#0e1311!important}
+/* chat: one centred column */
+html body #f2sEducationGroups#f2sEducationGroups #egPaneChat .eg-yptchathead,
+html body #f2sEducationGroups#f2sEducationGroups #egPaneChat .eg-chatlist{width:100%!important;max-width:860px!important;margin-left:auto!important;margin-right:auto!important;box-sizing:border-box}
+html body #f2sEducationGroups#f2sEducationGroups #egPaneChat .eg-yptcomposer{left:max(24px,calc(50% - 430px))!important;right:max(24px,calc(50% - 430px))!important}
+html body #f2sEducationGroups#f2sEducationGroups #egPaneChat .eg-yptmsg{max-width:70%!important}
+/* challenge: centred, no sideways scroll */
+html body #f2sChallengeShell#f2sChallengeShell{overflow-x:hidden!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-wrap{width:min(1180px,100%)!important;margin:0 auto!important}
+html body #f2sChallengeShell .f2s-ch-wrap>*{max-width:100%;box-sizing:border-box}
+}
+@media(min-width:1100px){
+/* feed: side panel + one readable column */
+html body.f2s-feed-exclusive #f2sFeedExclusivePage .f2s-feed-shell.f2s-feed-shell{width:min(1040px,100%)!important;grid-template-columns:300px minmax(0,1fr)!important}
+html body.f2s-feed-exclusive #f2sFeedExclusivePage #f2sFeedPosts#f2sFeedPosts{grid-template-columns:minmax(0,1fr)!important}
+}
+</style>
+
+<style id="f2s-desktop-popups">
+@media(min-width:861px){
+/* pop-ups: centred, wider, fit the screen */
+html body :is(.f2s-pf-back,.f2s-dialog-backdrop,#egAdminSheet,#f2sVsPanel,.egsheetwrap,.f2s-flag-backdrop,#f2sPick){align-items:center!important;justify-content:center!important}
+html body :is(.f2s-dialog-card,.f2ss-dialog-card,.egsheet,.f2s-pf,.f2s-fcb-modal,#f2sPick .s,#f2sVsPanel .in,.eg-chatset-sheet,.f2s-flag-sheet){max-height:calc(100vh - 32px)!important;overflow-y:auto!important;overscroll-behavior:contain;scrollbar-width:thin}
+html body :is(.egsheet,.f2s-flag-sheet){max-width:640px!important;border-radius:20px!important}
+html body #f2sProfileSheet#f2sProfileSheet .f2s-pf{max-width:760px!important;border-radius:22px!important}
+html body #f2ssTaskDialog#f2ssTaskDialog#f2ssTaskDialog .f2ss-dialog-card{width:min(640px,100%)!important;max-width:640px!important}
+html body #f2sVsPanel#f2sVsPanel .in{max-width:680px}
+html body #egAdminSheet#egAdminSheet .eg-adm-body{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px;align-content:start}
+html body #egAdminSheet#egAdminSheet .eg-adm-body>*{min-width:0}
+}
+</style>
+<script id="f2s-desktop-enter-key">
+(()=>{const desk=matchMedia('(min-width:861px)'),
+BOX='[role="dialog"],[class*="dialog-card"],.egsheet,#f2sVsPanel .in,.f2s-pf,.f2s-fcb-modal,.egdlg,form',
+MAIN='button[type="submit"],[data-ok],[data-save],[data-code-submit],.f2s-dialog-ok,.f2s-fcb-modal-submit,.egdlg-yes,.egpw-save,.egpw-go,button.primary';
+const usable=b=>b&&!b.disabled&&b.offsetParent!==null;
+/* chat: Enter sends */
+addEventListener('keydown',e=>{const t=e.target;if(!desk.matches||e.key!=='Enter'||e.isComposing||t.id!=='egChatInput')return;e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)t.form?.requestSubmit()},true);
+/* other fields: Enter presses the main button; textarea uses Ctrl+Enter */
+addEventListener('keydown',e=>{const t=e.target;if(!desk.matches||e.key!=='Enter'||e.defaultPrevented||e.isComposing||e.repeat||e.shiftKey)return;
+ const area=t.tagName==='TEXTAREA';
+ if(area&&!(e.ctrlKey||e.metaKey))return;
+ if(!area&&(t.tagName!=='INPUT'||/^(checkbox|radio|file|button|submit|date|time)$/.test(t.type)))return;
+ if(t.form&&!area&&[...t.form.querySelectorAll('button:not([type]),[type="submit"]')].some(usable))return;
+ const box=t.closest(BOX)||t.parentElement;
+ const btn=box&&[...box.querySelectorAll(MAIN)].find(usable)||(t.id==='f2sFeedEditor'?document.querySelector('[data-feed-publish],[data-feed-submit]'):area&&t.closest('[data-answer-box]')?.querySelector('button'));
+ if(usable(btn)){e.preventDefault();btn.click()}});
+})();
+</script>
+
+<style id="f2s-desktop-sidebar-shell">
+@media(min-width:1100px){
+html{--sb:232px;--f2s-tn-h:64px}
+html body{padding-left:var(--sb)!important}
+/* top bar */
+html body::after{content:"";position:fixed;left:0;right:0;top:0;height:64px;background:#090d0b;border-bottom:1px solid #ffffff12;z-index:100039;pointer-events:none}
+/* main menu as left sidebar */
+html body #f2sGlobalNav#f2sGlobalNav{position:fixed!important;left:0!important;right:auto!important;top:64px!important;bottom:0!important;width:var(--sb)!important;height:auto!important;max-width:none!important;transform:none!important;display:flex!important;flex-direction:column!important;justify-content:flex-start!important;align-items:stretch!important;gap:4px!important;padding:16px 12px!important;box-sizing:border-box;overflow-y:auto;border:0!important;border-right:1px solid #ffffff12!important;border-radius:0!important;background:#090d0b!important;box-shadow:none!important}
+html body #f2sGlobalNav#f2sGlobalNav button[data-dest]{display:flex!important;flex-direction:row!important;justify-content:flex-start!important;align-items:center;gap:12px!important;width:100%!important;flex:0 0 44px!important;height:44px!important;padding:0 14px!important;border-radius:10px!important;font-size:14px!important}
+html body #f2sGlobalNav#f2sGlobalNav button[data-dest] .nav-ico{display:inline-flex!important}
+html body #f2sGlobalNav#f2sGlobalNav button[data-dest]::after{display:none!important}
+html body #f2sMoreMenu{left:calc(var(--sb) + 8px)!important;right:auto!important;top:auto!important;bottom:16px!important}
+/* pages sit beside the sidebar */
+html body #f2sFeedExclusivePage,html body #f2sBoardExclusivePage,html body #f2sStudySystemPage,html body #f2sChallengeShell,html body #f2sEducationGroups{left:var(--sb)!important}
+/* group room: its own sidebar, no floating bottom bar */
+html body.f2s-education-room-open #f2sEducationGroups{top:0!important;z-index:100050!important;padding-bottom:24px!important}
+html body #f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav{position:fixed!important;left:0!important;top:0!important;bottom:0!important;width:var(--sb)!important;transform:none!important;display:flex!important;flex-direction:column!important;justify-content:flex-start!important;gap:4px!important;padding:20px 12px!important;box-sizing:border-box;border:0!important;border-right:1px solid #ffffff12!important;border-radius:0!important;background:#090d0b!important;box-shadow:none!important}
+html body #f2sEducationGroups#f2sEducationGroups .eg-roomnav button{display:flex!important;flex-direction:row!important;justify-content:flex-start!important;align-items:center;gap:12px;flex:0 0 44px!important;width:100%!important;padding:0 14px!important;border-radius:10px!important;font-size:14px!important}
+html body #f2sEducationGroups#f2sEducationGroups .eg-roomnav button i{margin:0!important;transform:none!important}
+html body #f2sEducationGroups#f2sEducationGroups #egPaneChat .eg-yptcomposer{left:max(calc(var(--sb) + 24px),calc(50% + var(--sb)/2 - 430px))!important;right:max(24px,calc(50% - var(--sb)/2 - 430px))!important;bottom:20px!important}
+}
+</style>
+
+<style id="f2s-desktop-polish-v2">
+@media(min-width:1100px){
+/* group room owns the screen: hide site bar and site menu */
+html body:has(#f2sEducationGroups #egRoomView:not([hidden])){padding-left:0!important}
+html body.f2s-education-groups-open:has(#egRoomView:not([hidden])) :is(#f2sGlobalNav#f2sGlobalNav,#dkTopBrand,#dkTopActions){display:none!important}
+html body.f2s-education-groups-open:has(#egRoomView:not([hidden]))::after{display:none}
+html body.f2s-education-groups-open:has(#egRoomView:not([hidden])) #f2sEducationGroups#f2sEducationGroups{top:0!important;left:var(--sb)!important}
+/* feed: one centred column */
+html body.f2s-feed-exclusive #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-shell{width:min(720px,100%)!important;grid-template-columns:minmax(0,1fr)!important;row-gap:14px!important}
+html body.f2s-feed-exclusive #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-shell>.f2s-feed-compose{grid-column:1!important;grid-row:1!important;position:static!important}
+html body.f2s-feed-exclusive #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-shell>.f2s-feed-filter{grid-column:1!important;grid-row:2!important}
+html body.f2s-feed-exclusive #f2sFeedExclusivePage#f2sFeedExclusivePage #f2sFeedPosts{grid-column:1!important;grid-row:3!important}
+/* board and challenge: same content width */
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage .f2s-board-page-wrap,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-wrap{width:min(1080px,100%)!important;max-width:1080px!important;margin:0 auto!important}
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage :is(.t5w37-board-columns,.t5w37-board-row){width:100%!important;max-width:100%!important;min-width:0!important;margin-left:0!important;margin-right:0!important;box-sizing:border-box!important;grid-template-columns:40px minmax(0,1fr) 100px 70px 110px 56px!important}
+/* study: add button in the corner */
+html body #f2sStudySystemPage#f2sStudySystemPage .f2ss-tab-panel.active .f2ss-add-task-action{right:32px!important;bottom:28px!important}
+}
+</style>
+
+<style id="f2s-desktop-polish-v3">
+@media(min-width:1100px){
+/* group room */
+html body #f2sEducationGroups .eg-wrap:has(#egRoomView:not([hidden]))>:not(#egRoomView):not(:has(#egRoomView)){display:none!important}
+html body #f2sEducationGroups#f2sEducationGroups #egRoomView .eg-roomstats{display:flex;gap:10px;padding:4px 0}
+html body #f2sEducationGroups#f2sEducationGroups #egRoomView .eg-roomstats>span{padding:8px 14px;border:1px solid #ffffff14;border-radius:999px;background:#0e1311;font-size:12.5px}
+html body #f2sVs#f2sVs .match{box-shadow:0 10px 28px #0005!important}
+/* board */
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage .t5w37-board-row{min-height:62px!important;padding:8px 14px!important;border-radius:12px!important}
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage .t5w37-board-columns{padding:8px 14px!important;font-size:11px!important}
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage :is(.t5w37-name,.t5w37-time,.t5w37-score){font-size:14px!important}
+/* challenge */
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-tabrow.f2s-ch-primary-nav{justify-content:stretch;padding:6px!important;border:1px solid #ffffff12!important;border-radius:14px!important;background:#0c1110!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-tabrow.f2s-ch-primary-nav>button{flex:1 1 0;min-height:42px;font-size:13px!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-card{padding:24px!important;border:1px solid #ffffff12!important;border-radius:16px!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-calendar{gap:8px!important}
+html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-day{min-height:64px!important;border:1px solid #ffffff10!important;border-radius:10px!important;background:#0e1412}
+}
+</style>
+
+<style id="f2s-desktop-premium-v4">
+/* Desktop only. Delete this block to revert. */
+@media(min-width:861px){
+:root{--dp-card:linear-gradient(180deg,#111815,#0c110f);--dp-line:rgba(255,255,255,.08);--dp-mint:#5ee6a8;--dp-gold:#e2bd78;--dp-shadow:inset 0 1px 0 rgba(255,255,255,.035),0 12px 32px rgba(0,0,0,.28)}
+html body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+*{scrollbar-width:thin;scrollbar-color:#2a3a32 transparent}
+:is(button,a,input,select,textarea,[role=button]):focus-visible{outline:2px solid var(--dp-mint)!important;outline-offset:2px}
+::selection{background:rgba(94,230,168,.28)}
+
+/* group room cards and controls */
+html body #f2sEducationGroups#f2sEducationGroups #egRoomView .eg-roomtitle{font-weight:700!important;letter-spacing:-.02em}
+html body #f2sEducationGroups#f2sEducationGroups #egRoomView :is(.eg-roomnoticeboard,.eg-roomstats>span){background:var(--dp-card)!important;border-color:var(--dp-line)!important}
+html body #f2sVs#f2sVs .match.match,html body .f2s-vsbox>div.vcard,html body .f2s-vsbox .vkpi>div{background:var(--dp-card)!important;border-color:var(--dp-line)!important;box-shadow:var(--dp-shadow)!important}
+html body .f2s-vsbox>div.vcard.mine{border-color:rgba(226,189,120,.45)!important}
+html body .f2s-vsbox>div.vcard{transition:border-color .16s}
+html body .f2s-vsbox>div.vcard:hover{border-color:rgba(94,230,168,.3)!important}
+html body #f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav{background:#090e0c!important;border-right:1px solid var(--dp-line)!important;box-shadow:none!important}
+html body #f2sEducationGroups#f2sEducationGroups .eg-roomnav button{transition:background .16s,color .16s}
+html body #f2sEducationGroups#f2sEducationGroups .eg-roomnav button:not(.on):hover{background:rgba(255,255,255,.045)!important;color:#e6efe9!important}
+html body #f2sEducationGroups#f2sEducationGroups .eg-roomnav button.on{box-shadow:inset 3px 0 0 var(--dp-gold)!important}
+
+/* site menu, challenge, board, feed, dialogs */
+html body #f2sGlobalNav button[data-dest]:hover{background:rgba(255,255,255,.05)!important}
+html body #f2sChallengeShell#f2sChallengeShell :is(.f2s-ch-card){background:var(--dp-card);box-shadow:var(--dp-shadow)!important}
+html body #f2sBoardExclusivePage .t5w37-board-row{box-shadow:var(--dp-shadow)!important}
+html body :is(.f2s-dialog-card,.f2ss-dialog-card,.egsheet,.f2s-pf){border:1px solid rgba(255,255,255,.1)!important;box-shadow:0 32px 90px rgba(0,0,0,.65)!important}
+#dkTopActions :is(.dk-ico,.dk-pill),#dkTopBrand .dk-back{transition:background .16s,border-color .16s}
+#dkTopActions :is(.dk-ico,.dk-pill):hover{border-color:rgba(94,230,168,.35)}
+}
+@media(min-width:861px) and (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<style id="f2s-desktop-room-v5">
+@media(min-width:1000px){
+/* room: menu stays in the header, group name sits above the sidebar */
+html body.f2s-education-groups-open:has(#egRoomView:not([hidden])) #f2sGlobalNav#f2sGlobalNav#f2sGlobalNav{top:0!important;display:flex!important}
+html body.f2s-education-room-open #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups:has(#egRoomView:not([hidden])){top:64px!important;left:0!important;padding-left:232px!important;padding-right:32px!important}
+html body.f2s-education-room-open #dkTopBrand .dk-title{max-width:130px;overflow:hidden;text-overflow:ellipsis}
+/* no page title headers inside the room */
+/* gap between sidebar and cards */
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage#f2sBoardExclusivePage,html body #f2sChallengeShell#f2sChallengeShell#f2sChallengeShell,html body #f2sFeedExclusivePage#f2sFeedExclusivePage#f2sFeedExclusivePage{padding-left:232px!important;padding-right:32px!important;box-sizing:border-box!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egPaneChat .eg-yptcomposer.eg-yptcomposer{left:232px!important;right:32px!important}
+}
+</style>
+
+<style id="f2s-desktop-fit-v7">
+@media (min-width:1000px){
+/* one width for every sidebar; 32px gap before cards */
+html:root{--f2s-sw:264px}
+html body #root .site-shell.site-shell:has(.desktop-sidebar){width:calc(100% - 64px)!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage#f2sFeedExclusivePage,
+html body #f2sBoardExclusivePage#f2sBoardExclusivePage#f2sBoardExclusivePage,
+html body #f2sChallengeShell#f2sChallengeShell#f2sChallengeShell:not(:has(.f2s-profile-premium)){padding-left:calc(var(--f2s-sw) + 32px)!important;padding-right:32px!important;box-sizing:border-box!important}
+html body.f2s-education-room-open #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups:has(#egRoomView:not([hidden])){padding-left:calc(var(--f2s-sw) + 32px)!important}
+html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups #egPaneChat .eg-yptcomposer.eg-yptcomposer.eg-yptcomposer{left:calc(var(--f2s-sw) + 32px)!important}
+/* page content never wider than its area */
+html body :is(#f2sBoardExclusivePage#f2sBoardExclusivePage .f2s-board-page-wrap,#f2sChallengeShell#f2sChallengeShell .f2s-ch-wrap){min-width:0!important;max-width:min(1180px,100%)!important;margin-left:auto!important;margin-right:auto!important}
+}
+</style>
+<script id="f2s-desktop-close-subpages">
+/* Group Tasks / Attendance / Rankings close when you go to another section */
+(()=>{const close=()=>{if(innerWidth<1000)return;document.querySelectorAll('.egpg .egpg-back').forEach(b=>b.click());document.querySelectorAll('body>.f2s-tk').forEach(p=>p.remove())};
+addEventListener('click',e=>{if(e.target.closest&&e.target.closest('#f2sGlobalNav button,#f2sMoreMenu button,#dkTopBrand button,#dkTopActions button'))close()},true);
+addEventListener('hashchange',close);addEventListener('popstate',close)})();
+</script>
+
+<style id="f2s-day-badge-hides-role">html body .has-day.has-day.has-day .f2s-role-tag.f2s-role-tag{display:none!important}</style>
