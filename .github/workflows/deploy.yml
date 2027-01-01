@@ -23,6 +23,7 @@ jobs:
           DOMAIN=$(tr -d '[:space:]' < CNAME)
           sed -i 's#Sadek-Ahmed-Raj/f2s-app/releases#fajr2success/F2S/releases#g' index.html
           sed -i "s#fajr2success\.github\.io/F2S/#$DOMAIN/#g" index.html
+          sed -i "s#const VERSION = '[^']*'#const VERSION = 'f2s-${{ github.run_number }}'#" sw.js
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
