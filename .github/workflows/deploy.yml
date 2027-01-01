@@ -1,0 +1,26 @@
+name: Deploy to F2S
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - uses: actions/checkout@v4
+        with:
+          repository: fajr2success/F2S
+          token: ${{ secrets.DEPLOY_TOKEN }}
+          path: target
+      - run: |
+          cd source
+          cp index.html sw.js manifest.webmanifest f2s-prayer.js f2s-deeplink.js icon-192.png icon-512.png ../target/
+          cd ../target
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || (git commit -m "Deploy from f2s-app" && git push)
