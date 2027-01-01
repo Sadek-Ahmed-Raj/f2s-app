@@ -24333,7 +24333,7 @@ async function cloudEditComment(id,body){const session=await requireFeedAccount(
 #f2sChallengeShell .f2s-ch-selected-day .f2s-ch-confirm{display:flex!important;align-items:center!important;gap:8px!important;margin:7px 0!important;padding:8px 9px!important;border:1px solid rgba(99,189,145,.25)!important;border-radius:9px!important;background:rgba(99,189,145,.07)!important;font-size:11px!important}
 #f2sChallengeShell .f2s-ch-selected-day .f2s-ch-confirm input{width:17px!important;height:17px!important;flex:0 0 17px!important;margin:0!important}
 #f2sChallengeShell .f2s-ch-selected-day #chSubmitDay{min-height:35px!important;padding:0 12px!important;font-size:11px!important}
-@media(min-width:700px){#f2sChallengeShell .f2s-ch-month-calendar{grid-auto-rows:minmax(42px,auto)!important}#f2sChallengeShell .f2s-ch-month-calendar .f2s-ch-day{height:42px!important;min-height:42px!important}}
+@media(min-width:700px){#f2sChallengeShell .f2s-ch-month-calendar{grid-auto-rows:minmax(42px,auto)!important}#f2sChallengeShell .f2s-ch-month-calendar .f2s-ch-day{height:50px!important;min-height:50px!important}}
 </style>
 
 <style id="f2s-server-cycle-history-ui">
@@ -38790,7 +38790,7 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
       var fajrOk = !!c.fajr || (!!c.fajrQaza && other4 && total >= target);
       var b = function (x) { return x ? '1' : '0'; };
       return {
-        t5: [c.fajrStart, c.fajr, c.dhuhr, c.asr, c.maghrib, c.isha, total >= target, c.quran5].map(b).join(''),
+        t5: [total >= 10800 && fajrOk && cnt >= 3 && c.quran3 && c.todoSubmitted && c.teliSubmitted && c.fdami, c.fajr, c.dhuhr, c.asr, c.maghrib, c.isha, total >= target, c.quran5].map(b).join(''),
         m: [total >= 10800, fajrOk && cnt >= 3, c.quran3, c.todoSubmitted, c.teliSubmitted, c.fdami].map(b).join('')
       };
     } catch (_) { return null; }
@@ -38808,8 +38808,9 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
     var fj = ''; try { var ft = (document.getElementById('f2ssThreePrayerMeta') || {}).textContent || ''; fj = /on time/i.test(ft) ? 'Fajr done' : /qaza/i.test(ft) ? 'Fajr Qaza' : /required/i.test(ft) ? 'Fajr pending' : ''; } catch (_) {}
     if (fl) { t5 = fl.t5.split('').filter(function (x) { return x === '1'; }).length; t5T = 8; }
     var pt = ''; try { var pc = JSON.parse(localStorage.getItem('f2s_prayer_times_v1') || 'null'); if (pc && pc.t) pt = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].map(function (n) { return n + '=' + pc.t[n]; }).join(';'); } catch (_) {}
-    var o = { pt: pt, t5f: fl ? fl.t5 : '', mf: fl ? fl.m : '', fajr: fj, goal: goal, running: !!st.running, total: Math.floor(total), t5: t5, t5Total: t5T, subject: subject(), color: color() };
-    var k = [o.running, st.running ? Math.floor(total / 30) : o.total, o.t5, o.subject, o.color, o.goal, o.fajr, o.t5f, o.mf, o.pt].join('|');
+    var pw = ''; try { pw = (window.__f2sTickWindows && window.__f2sTickWindows()) || ''; } catch (_) {}
+    var o = { pw: pw, pt: pt, t5f: fl ? fl.t5 : '', mf: fl ? fl.m : '', fajr: fj, goal: goal, running: !!st.running, total: Math.floor(total), t5: t5, t5Total: t5T, subject: subject(), color: color() };
+    var k = [o.running, st.running ? Math.floor(total / 30) : o.total, o.t5, o.subject, o.color, o.goal, o.fajr, o.t5f, o.mf, o.pt, o.pw].join('|');
     if (k === wLast) return; wLast = k;
     try { P.widget(o); } catch (_) {}
   }
@@ -39586,7 +39587,7 @@ body:has(#f2sStudySystemPage.f2ss-running) .f2ss-floating-fab{display:none!impor
   function open(force){
     if(box||!AB)return;
     if(!force){try{if(localStorage.getItem(KEY))return}catch(e){}}
-    var css=document.createElement('style');css.textContent='#f2sPerm{position:fixed;inset:0;z-index:2147483000;background:radial-gradient(120% 50% at 50% 0,#12291f,#090e0c 70%);color:#eef5f1;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 28px) 20px calc(env(safe-area-inset-bottom,0px) + 16px);font-family:system-ui,sans-serif}#f2sPerm>*{width:100%;max-width:480px;margin-left:auto;margin-right:auto;box-sizing:border-box}#f2sPerm .k{color:#5ee6a8;font-size:11px;font-weight:700;letter-spacing:.18em}#f2sPerm h2{margin-top:8px;margin-bottom:8px;font-size:25px;line-height:1.2;color:#fff}#f2sPerm p{margin-top:0;margin-bottom:18px;color:#93a79c;font-size:13.5px;line-height:1.5}#f2sPerm .pr{height:4px;flex:none;border-radius:4px;background:#1d2b24;overflow:hidden}#f2sPerm .pr i{display:block;height:100%;width:0;background:#5ee6a8;transition:width .3s}#f2sPerm .pc{color:#93a79c;font-size:11px;margin-top:6px;margin-bottom:12px}#f2sPerm .pl{flex:1;overflow:auto}#f2sPerm .r{display:flex;align-items:center;gap:12px;padding:14px;margin-bottom:10px;border-radius:16px;background:#101a15;border:1px solid #1e2f26}#f2sPerm .i{width:40px;height:40px;flex:none;border-radius:12px;background:#173226;color:#5ee6a8;display:grid;place-items:center}#f2sPerm .i svg{width:20px;height:20px}#f2sPerm .m{flex:1;min-width:0}#f2sPerm .m b{display:block;font-size:14px}#f2sPerm .m small{display:block;margin-top:3px;color:#93a79c;font-size:12px;line-height:1.35}#f2sPerm .r button{flex:none;min-width:64px;height:34px;border-radius:99px;font:700 12.5px system-ui;border:0}#f2sPerm .go{background:#5ee6a8;color:#07130d}#f2sPerm .ok{background:#173226;color:#5ee6a8}#f2sPerm .cont{flex:none;height:50px;margin-top:8px;border:0;border-radius:14px;background:#e9f3ee;color:#08110d;font:700 15px system-ui}';
+    var css=document.createElement('style');css.textContent='#f2sPerm{position:fixed;inset:0;z-index:2147483000;background:radial-gradient(120% 50% at 50% 0,#12291f,#090e0c 70%);color:#eef5f1;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 28px) 20px calc(env(safe-area-inset-bottom,0px) + 16px);font-family:system-ui,sans-serif}#f2sPerm>*{width:100%;max-width:480px;margin-left:auto;margin-right:auto;box-sizing:border-box}#f2sPerm .k{color:#5ee6a8;font-size:11px;font-weight:700;letter-spacing:.18em}#f2sPerm h2{margin-top:8px;margin-bottom:8px;font-size:25px;line-height:1.2;color:#fff}#f2sPerm p{margin-top:0;margin-bottom:18px;color:#93a79c;font-size:13.5px;line-height:1.5}#f2sPerm .pr{height:4px;flex:none;border-radius:4px;background:#1d2b24;overflow:hidden}#f2sPerm .pr i{display:block;height:100%;width:0;background:#5ee6a8;transition:width .3s}#f2sPerm .pc{color:#93a79c;font-size:11px;margin-top:6px;margin-bottom:12px}#f2sPerm .pl{flex:1;overflow:auto}#f2sPerm .r{display:flex;align-items:center;gap:12px;padding:14px;margin-bottom:10px;border-radius:16px;background:#101a15;border:1px solid #1e2f26}#f2sPerm .i{width:40px;height:40px;flex:none;border-radius:12px;background:#173226;color:#5ee6a8;display:grid;place-items:center}#f2sPerm .i svg{width:20px;height:20px}#f2sPerm .m{flex:1;min-width:0}#f2sPerm .m b{display:block;font-size:14px}#f2sPerm .m small{display:block;margin-top:3px;color:#93a79c;font-size:12px;line-height:1.35}#f2sPerm .r button{flex:none;min-width:64px;height:34px;border-radius:99px;font:700 12.5px system-ui;border:0}#f2sPerm .go{background:#5ee6a8;color:#07130d}#f2sPerm .ok{background:#173226;color:#5ee6a8}#f2sPerm .cont{flex:none;height:50px!important;min-height:50px!important;margin-top:8px;padding:0 16px!important;border:1px solid rgba(94,230,168,.32)!important;border-radius:14px!important;background:rgba(94,230,168,.1)!important;color:#5ee6a8!important;font:700 15px Inter,system-ui,sans-serif!important;box-shadow:none!important}';
     box=document.createElement('div');box.id='f2sPerm';
     box.innerHTML='<div class="k">FAJR TO SUCCESS</div><h2>Set up your focus space</h2><p>Tap Allow, turn it on, then come back. App blocker permissions can wait if you don’t use it.</p><div class="pr"><i></i></div><small class="pc"></small><div class="pl"></div><button class="cont"></button>';
     box.appendChild(css);document.body.appendChild(box);
@@ -40365,7 +40366,10 @@ function waqt(k,d){
  const at=v=>{const x=new Date(d+'T00:00:00');x.setHours(+v.slice(0,2),+v.slice(3,5),0,0);return x};
  const s=at(t[w[0]]),e=at(t[w[1]]);e.setMinutes(e.getMinutes()+(w[2]||0));if(e<=s)e.setDate(e.getDate()+1);return{s,e};
 }
+window.__f2sTickWindows=()=>{const out=[],g=window.__f2sPrayerGrace??30;for(let i=-1;i<7;i++){const x=new Date();x.setDate(x.getDate()+i);const d=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'),off=window.__f2sFlags?.hasDayOff(d);const r=['fajr','dhuhr','asr','maghrib','isha'].map(k=>{const w=waqt(k,d);return w&&w.s.getTime()+':'+(off?0:g>=1440?new Date(d+'T23:59:59').getTime():w.e.getTime()+g*6e4)});if(r.every(Boolean))out.push(d+'='+r.join(','))}return out.join(';')};
 window.__f2sPrayerLock=(k,d)=>{
+ if(window.__f2sTickBypass)return '';   /* a widget tap that was already checked when it was made */
+ const sw=waqt(k==='fajrStart'||k==='fajrQaza'?'fajr':k,d);if(sw&&Date.now()<sw.s.getTime())return 'Waqt has not started yet';
  if(window.__f2sFlags?.hasDayOff(d))return '';
  if((window.__f2sPrayerGrace??30)>=1440)return d<day()?'Check-in time is over':'';
  if(k==='fajrQaza')return Date.now()>=new Date(d+'T09:00:00').getTime()?'Fajr Kaza check-in closed at 9:00 AM':'';
@@ -41790,7 +41794,7 @@ html body #f2sGlobalNav#f2sGlobalNav#f2sGlobalNav button{flex:0 1 82px!important
 html body #f2sGlobalNav#f2sGlobalNav#f2sGlobalNav button.active{box-shadow:inset 0 -2px 0 #6fe0ae!important}
 /* sub menus: left sidebar with icons */
 html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels),html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav{position:fixed!important;top:64px!important;left:0!important;right:auto!important;bottom:0!important;width:200px!important;max-width:none!important;height:auto!important;display:flex!important;flex-direction:column!important;flex-wrap:nowrap!important;justify-content:flex-start!important;align-items:stretch!important;gap:4px!important;margin:0!important;padding:14px 10px!important;box-sizing:border-box!important;overflow-y:auto!important;transform:none!important;background:#0a0f0c!important;border:0!important;border-right:1px solid rgba(160,200,178,.12)!important;border-radius:0!important;box-shadow:none!important;z-index:100058!important}
-html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter button,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav button,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels) button,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav button{flex:0 0 auto!important;width:100%!important;height:42px!important;min-height:42px!important;display:flex!important;flex-direction:row!important;justify-content:flex-start!important;align-items:center!important;gap:11px!important;padding:0 12px!important;margin:0!important;text-align:left!important;font-size:13px!important;border-radius:10px!important}
+html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter button,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav button,html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels) button,html body #f2sEducationGroups#f2sEducationGroups#f2sEducationGroups .eg-roomnav.eg-roomnav.eg-roomnav button{flex:0 0 auto!important;width:100%!important;height:50px!important;min-height:50px!important;display:flex!important;flex-direction:row!important;justify-content:flex-start!important;align-items:center!important;gap:11px!important;padding:0 12px!important;margin:0!important;text-align:left!important;font-size:13px!important;border-radius:10px!important}
 html body #f2sFeedExclusivePage#f2sFeedExclusivePage .f2s-feed-filter button::before,html body #f2sChallengeShell#f2sChallengeShell .f2s-ch-primary-nav button::before{content:"";flex:0 0 18px;width:18px;height:18px;background:currentColor;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat}
 html body #f2sBoardExclusivePage#f2sBoardExclusivePage nav:has(+.f2s-board-horizontal-panels) button small{display:none!important}
 /* Board: Weekly / Daily sit under T5 */
@@ -44395,7 +44399,11 @@ addEventListener('hashchange',close);addEventListener('popstate',close)})();
 <style id="f2s-day-badge-hides-role">html body .has-day.has-day .f2s-role-tag.f2s-role-tag:not(.inline){position:static!important;margin:2px auto 0!important}html body .has-day:has(.f2s-av-role) .f2s-day-badge{top:-11px}
 html body .f2s-av-live.f2s-av-live{display:none!important}
 /* The coins are hidden between turns, so they must keep turning even with "reduce motion" on */
-html body .f2s-coin-show.f2s-coin-show.f2s-coin-show>span{animation-duration:12s!important;animation-iteration-count:infinite!important}</style>
+html body .f2s-coin-show.f2s-coin-show.f2s-coin-show>span{animation-duration:12s!important;animation-iteration-count:infinite!important}
+/* day badge takes the role badge's place; the role moves to the left of the avatar */
+html body .has-day.has-day .f2s-day-badge.f2s-day-badge{top:6px;left:auto;right:8px;transform:none;align-items:flex-end}
+html body .has-day.has-day .f2s-av-role.f2s-av-role{top:50%;right:auto;left:-12px;writing-mode:vertical-rl;transform:translateY(-50%) rotate(180deg)}
+</style>
 
 <style id="f2s-desktop-profile-fix">
 .f2s-dk-about{display:none}
