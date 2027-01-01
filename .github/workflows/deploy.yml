@@ -20,6 +20,9 @@ jobs:
           cd source
           cp index.html sw.js manifest.webmanifest f2s-prayer.js f2s-deeplink.js icon-192.png icon-512.png ../target/
           cd ../target
+          DOMAIN=$(tr -d '[:space:]' < CNAME)
+          sed -i 's#Sadek-Ahmed-Raj/f2s-app/releases#fajr2success/F2S/releases#g' index.html
+          sed -i "s#fajr2success\.github\.io/F2S/#$DOMAIN/#g" index.html
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
